@@ -334,6 +334,7 @@
       "lastSeenPrivacy": "all",
       "adminMode": true,
       "hideDevPromo": true,
+      "statsAuto": { "enabled": true, "minutes": 15 },
       "notifications": {
         "enabled": true,
         "sound": true,

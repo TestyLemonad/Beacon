@@ -1,21 +1,22 @@
-import * as Auth from '../services/auth.js?v=26.11.22.03';
-import * as Chat from '../services/chat.js?v=26.11.22.03';
-import * as ColorPicker from '../color-picker.js?v=26.11.22.03';
-import * as Sessions from '../services/sessions.js?v=26.11.22.03';
-import { closeTargetAdmin, refreshReservedNameCache, refreshUsernameAdminBlocks } from './admin-target.js?v=26.11.22.03';
-import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.11.22.03';
-import { logoutCurrentUser, passwordResetError } from './auth-screen.js?v=26.11.22.03';
-import { archivedChats } from './chat-list-menu.js?v=26.11.22.03';
-import { renderChatList } from './chat-list.js?v=26.11.22.03';
-import { renderMainPanel } from './chat-view.js?v=26.11.22.03';
-import { dom } from './dom.js?v=26.11.22.03';
-import { myNotificationSettings, notificationsSupported, renderNotificationSettings, requestNotificationPermission, saveNotificationSetting, sendTestNotification } from './notifications.js?v=26.11.22.03';
-import { openProfileModal } from './profile-modal.js?v=26.11.22.03';
-import { adminRightsOn, createIcon, getProfileName } from './profile-view.js?v=26.11.22.03';
-import { renderSearchResults } from './search.js?v=26.11.22.03';
-import { state } from './state.js?v=26.11.22.03';
-import { resetStatusForm } from './status-admin.js?v=26.11.22.03';
-import { buildVersion, createEl, formatDayLabel, formatLastSeen, formatTime, toast } from './utils.js?v=26.11.22.03';
+import * as Auth from '../services/auth.js?v=26.11.22.08';
+import * as Chat from '../services/chat.js?v=26.11.22.08';
+import * as ColorPicker from '../color-picker.js?v=26.11.22.08';
+import * as Sessions from '../services/sessions.js?v=26.11.22.08';
+import { closeTargetAdmin, refreshReservedNameCache, refreshUsernameAdminBlocks } from './admin-target.js?v=26.11.22.08';
+import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.11.22.08';
+import { logoutCurrentUser, passwordResetError } from './auth-screen.js?v=26.11.22.08';
+import { archivedChats } from './chat-list-menu.js?v=26.11.22.08';
+import { renderChatList } from './chat-list.js?v=26.11.22.08';
+import { renderMainPanel } from './chat-view.js?v=26.11.22.08';
+import { dom } from './dom.js?v=26.11.22.08';
+import { myNotificationSettings, notificationsSupported, renderNotificationSettings, requestNotificationPermission, saveNotificationSetting, sendTestNotification } from './notifications.js?v=26.11.22.08';
+import { openProfileModal } from './profile-modal.js?v=26.11.22.08';
+import { adminRightsOn, createIcon, getProfileName } from './profile-view.js?v=26.11.22.08';
+import { renderSearchResults } from './search.js?v=26.11.22.08';
+import { state } from './state.js?v=26.11.22.08';
+import { currentStatsAutoSettings, refreshStatsAuto } from './stats-auto.js?v=26.11.22.08';
+import { resetStatusForm } from './status-admin.js?v=26.11.22.08';
+import { buildVersion, createEl, formatDayLabel, formatLastSeen, formatTime, toast } from './utils.js?v=26.11.22.08';
 
 /**
  * Настройки пользователя, безопасность, сессии и удаление аккаунта
@@ -123,6 +124,13 @@ export function renderPrefsModal() {
   dom.prefsAdminField.classList.toggle('hidden', !isRoot);
   dom.prefsAdminSection.classList.toggle('hidden', !adminOn);
   dom.prefsAdminToggle.checked = adminOn;
+
+  // Автообновление публичной статистики: доступно в «Администрировании».
+  const statsAuto = currentStatsAutoSettings();
+  dom.prefsStatsAutoToggle.checked = statsAuto.enabled;
+  dom.prefsStatsAutoMinutes.value = String(statsAuto.minutes);
+  dom.prefsStatsAutoMinutes.disabled = !statsAuto.enabled;
+
   dom.prefsDeleteUserError.classList.add('hidden');
   if (!adminOn) {
     ColorPicker.closeColorPicker();
@@ -562,6 +570,29 @@ async function deleteAccountByUsernameClick() {
   }
 }
 
+/** Сохранить настройки автообновления публичной статистики. */
+async function saveStatsAutoSettings(patch, { silent = false } = {}) {
+  if (!state.user) return;
+  const next = Chat.normalizeStatsAutoSettings({ ...currentStatsAutoSettings(), ...patch });
+  dom.prefsStatsAutoToggle.checked = next.enabled;
+  dom.prefsStatsAutoMinutes.value = String(next.minutes);
+  dom.prefsStatsAutoMinutes.disabled = !next.enabled;
+
+  try {
+    await Chat.setStatsAutoSettings(state.user.uid, next);
+    state.settings.statsAuto = next;
+    refreshStatsAuto();
+    if (silent) return;
+    toast(next.enabled
+      ? `Публичная статистика будет обновляться каждые ${next.minutes} мин`
+      : 'Автообновление публичной статистики выключено');
+  } catch (error) {
+    console.error(error);
+    toast('Не удалось сохранить настройку', 'error');
+    renderPrefsModal();
+  }
+}
+
 /** Навесить обработчики интерфейса этого модуля. */
 export function initPrefs() {
   // --- Настройки (клик по логотипу): тема, приватность визита, архив ---
@@ -695,6 +726,7 @@ export function initPrefs() {
     try {
       await Chat.setAdminMode(state.user.uid, enabled);
       state.settings.adminMode = enabled;
+      refreshStatsAuto();
       renderPrefsModal();
       // Админ-действия в открытых меню чата и профиле тоже скрываем сразу.
       refreshUsernameAdminBlocks();
@@ -705,6 +737,14 @@ export function initPrefs() {
       toast('Не удалось изменить админ-права', 'error');
       renderPrefsModal();
     }
+  });
+
+  // --- Публичная статистика: автообновление и частота ---
+  dom.prefsStatsAutoToggle.addEventListener('change', () => {
+    saveStatsAutoSettings({ enabled: dom.prefsStatsAutoToggle.checked });
+  });
+  dom.prefsStatsAutoMinutes.addEventListener('change', () => {
+    saveStatsAutoSettings({ minutes: dom.prefsStatsAutoMinutes.value }, { silent: true });
   });
 }
 

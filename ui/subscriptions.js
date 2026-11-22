@@ -1,27 +1,28 @@
-import * as Chat from '../services/chat.js?v=26.11.22.03';
-import * as Sessions from '../services/sessions.js?v=26.11.22.03';
-import { hideBannedScreen } from './access.js?v=26.11.22.03';
-import { refreshTargetAdminCard, refreshUsernameAdminBlocks } from './admin-target.js?v=26.11.22.03';
-import { closeInvitesModal, loadUsernameAliases } from './admin-usernames.js?v=26.11.22.03';
-import { logoutCurrentUser } from './auth-screen.js?v=26.11.22.03';
-import { archivedChats, closeChatCtxMenu, renderChatCtxFolders, renderChatCtxMenu, renderChatCtxNotify } from './chat-list-menu.js?v=26.11.22.03';
-import { closeArchiveModal, renderArchiveList, resetChatList, scheduleChatListRender } from './chat-list.js?v=26.11.22.03';
-import { renderChatMenu } from './chat-menu.js?v=26.11.22.03';
-import { closeSettingsModal, renderSettingsAdmins, renderSettingsAliases, renderSettingsMembers, settingsChatId } from './chat-settings.js?v=26.11.22.03';
-import { clearChatScoped, closeActiveChat, renderMainPanel, setupChatScoped } from './chat-view.js?v=26.11.22.03';
-import { cancelComposerMode } from './composer.js?v=26.11.22.03';
-import { dom } from './dom.js?v=26.11.22.03';
-import { closeCommentsModal, closePollModal, closeStatsModal } from './extras.js?v=26.11.22.03';
-import { closeMsgMenu } from './message-menu.js?v=26.11.22.03';
-import { renderMessages, resetMessages } from './messages.js?v=26.11.22.03';
-import { maybeNotifyChat, resetNotifications, scheduleMuteRefresh, startNotificationWindow } from './notifications.js?v=26.11.22.03';
-import { closePrefsModal, renderPrefsModal } from './prefs.js?v=26.11.22.03';
-import { renderProfileAliases } from './profile-modal.js?v=26.11.22.03';
-import { scheduleProfileRefresh, stopProfileWatch, updateSidebarUser, watchUserProfiles } from './profile-view.js?v=26.11.22.03';
-import { exitSearchMode } from './search.js?v=26.11.22.03';
-import { DEV_CHANNEL_ID, state } from './state.js?v=26.11.22.03';
-import { renderCurrentStatus, renderStatusPreview } from './status-admin.js?v=26.11.22.03';
-import { toast } from './utils.js?v=26.11.22.03';
+import * as Chat from '../services/chat.js?v=26.11.22.08';
+import * as Sessions from '../services/sessions.js?v=26.11.22.08';
+import { hideBannedScreen } from './access.js?v=26.11.22.08';
+import { refreshTargetAdminCard, refreshUsernameAdminBlocks } from './admin-target.js?v=26.11.22.08';
+import { closeInvitesModal, loadUsernameAliases } from './admin-usernames.js?v=26.11.22.08';
+import { logoutCurrentUser } from './auth-screen.js?v=26.11.22.08';
+import { archivedChats, closeChatCtxMenu, renderChatCtxFolders, renderChatCtxMenu, renderChatCtxNotify } from './chat-list-menu.js?v=26.11.22.08';
+import { closeArchiveModal, renderArchiveList, resetChatList, scheduleChatListRender } from './chat-list.js?v=26.11.22.08';
+import { renderChatMenu } from './chat-menu.js?v=26.11.22.08';
+import { closeSettingsModal, renderSettingsAdmins, renderSettingsAliases, renderSettingsMembers, settingsChatId } from './chat-settings.js?v=26.11.22.08';
+import { clearChatScoped, closeActiveChat, renderMainPanel, setupChatScoped } from './chat-view.js?v=26.11.22.08';
+import { cancelComposerMode } from './composer.js?v=26.11.22.08';
+import { dom } from './dom.js?v=26.11.22.08';
+import { closeCommentsModal, closePollModal, closeStatsModal } from './extras.js?v=26.11.22.08';
+import { closeMsgMenu } from './message-menu.js?v=26.11.22.08';
+import { renderMessages, resetMessages } from './messages.js?v=26.11.22.08';
+import { maybeNotifyChat, resetNotifications, scheduleMuteRefresh, startNotificationWindow } from './notifications.js?v=26.11.22.08';
+import { closePrefsModal, renderPrefsModal } from './prefs.js?v=26.11.22.08';
+import { renderProfileAliases } from './profile-modal.js?v=26.11.22.08';
+import { scheduleProfileRefresh, stopProfileWatch, updateSidebarUser, watchUserProfiles } from './profile-view.js?v=26.11.22.08';
+import { exitSearchMode } from './search.js?v=26.11.22.08';
+import { DEV_CHANNEL_ID, state } from './state.js?v=26.11.22.08';
+import { refreshStatsAuto, startStatsAuto, stopStatsAuto } from './stats-auto.js?v=26.11.22.08';
+import { renderCurrentStatus, renderStatusPreview } from './status-admin.js?v=26.11.22.08';
+import { toast } from './utils.js?v=26.11.22.08';
 
 /**
  * Подписки Realtime Database и их очистка
@@ -166,15 +167,21 @@ export function startSubscriptions() {
   // Мои настройки (приватность последнего визита) и присутствие.
   state.subscriptions.userSettings = Chat.subscribeToUserSettings(uid, (settings) => {
     state.settings = { lastSeenPrivacy: 'all', ...(settings || {}) };
+    state.settingsLoaded = true;
     renderPrefsModal();
+    refreshStatsAuto();
     scheduleChatListRender(); // скрытие промо-канала @dev могло измениться с другого устройства
   });
   state.subscriptions.presence = Chat.startPresence(uid);
+
+  // Автообновление публичной статистики, пока супер-админ онлайн.
+  startStatsAuto();
 
   // Супер-администраторы и баны (тестовые права модерации).
   state.subscriptions.rootAdmins = Chat.subscribeToRootAdmins((map) => {
     state.rootAdmins = new Set(Object.keys(map || {}).filter((key) => map[key]));
     renderPrefsModal();
+    refreshStatsAuto();
     refreshUsernameAdminBlocks();
   });
   state.subscriptions.usernameAliases = Chat.subscribeToUsernameAliases((map) => {
@@ -220,6 +227,7 @@ export function teardownSubscriptions() {
   loginIndexBackfilledFor = null;
   subscriptionsStarted = false;
   resetNotifications();
+  stopStatsAuto();
   stopProfileWatch();
 
   state.subscriptions.userChats?.();
@@ -280,6 +288,7 @@ export function teardownSubscriptions() {
   state.reads = new Map();
   state.presence = new Map();
   state.rootAdmins = new Set();
+  state.settingsLoaded = false;
   state.usernameAliases = new Map();
   state.bannedUsers = new Set();
   state.myBan = null;

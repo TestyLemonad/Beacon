@@ -25,7 +25,8 @@
  *   /user_blocks/$uid        { $blocked_uid: true }     — чёрный список
  *   /user_message_deletes/$uid/$chat_id/$msg_id  true   — «удалено у меня»
  *   /presence/$uid           { online: bool, lastSeen }  — онлайн-статусы
- *   /user_settings/$uid      { lastSeenPrivacy: 'all' | 'nobody', adminMode?: bool, hideDevPromo?: true }
+ *   /user_settings/$uid      { lastSeenPrivacy: 'all' | 'nobody', adminMode?: bool, hideDevPromo?: true,
+ *                              statsAuto?: { enabled, minutes } }
  *   /user_statuses/$uid      { kind: 'emoji' | 'text', value, color?, at, by }
  *                              статус рядом с именем; выдаёт только супер-админ,
  *                              максимум один на пользователя
@@ -68,7 +69,7 @@ import {
   runTransaction,
   increment,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { auth, db } from '../firebase-config.js?v=26.11.22.03';
+import { auth, db } from '../firebase-config.js?v=26.11.22.08';
 
 /** Сколько сообщений подгружать в историю чата (пагинация). */
 export const MESSAGES_PAGE_SIZE = 50;
@@ -2840,6 +2841,36 @@ export async function setLastSeenPrivacy(uid, value) {
 export async function setAdminMode(uid, enabled) {
   if (!uid) throw new Error('Некорректный пользователь');
   await set(ref(db, `user_settings/${uid}/adminMode`), enabled ? true : false);
+}
+
+/**
+ * Автообновление публичной статистики: /user_settings/$uid/statsAuto.
+ * Пока супер-администратор онлайн, снимок /public_stats пересчитывается сам.
+ */
+export const DEFAULT_STATS_AUTO_SETTINGS = Object.freeze({
+  enabled: true,
+  minutes: 15,
+});
+
+/** Допустимая частота автообновления — от 5 минут до суток. */
+export const STATS_AUTO_MINUTES = Object.freeze({ min: 5, max: 1440 });
+
+/** Привести настройки автообновления к допустимому виду. */
+export function normalizeStatsAutoSettings(value) {
+  const raw = value && typeof value === 'object' ? value : {};
+  const minutes = Number(raw.minutes);
+  return {
+    enabled: raw.enabled !== false,
+    minutes: Number.isFinite(minutes)
+      ? Math.min(STATS_AUTO_MINUTES.max, Math.max(STATS_AUTO_MINUTES.min, Math.round(minutes)))
+      : DEFAULT_STATS_AUTO_SETTINGS.minutes,
+  };
+}
+
+/** Сохранить настройки автообновления публичной статистики. */
+export async function setStatsAutoSettings(uid, value) {
+  if (!uid) throw new Error('Некорректный пользователь');
+  await update(ref(db, `user_settings/${uid}/statsAuto`), normalizeStatsAutoSettings(value));
 }
 
 /**

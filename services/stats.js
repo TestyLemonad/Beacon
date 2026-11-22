@@ -6,13 +6,13 @@
  * сырые данные в services/stats-core.js.
  */
 import { ref, get, set, onValue } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { db } from '../firebase-config.js?v=26.11.22.03';
+import { db } from '../firebase-config.js?v=26.11.22.08';
 import {
   buildGlobalStats,
   buildPersonalStats,
   buildChannelStats,
   toPublicSnapshot,
-} from './stats-core.js?v=26.11.22.03';
+} from './stats-core.js?v=26.11.22.08';
 
 /** Ошибка «нет прав» (правила RTDB ещё не опубликованы). */
 export function isPermissionDenied(error) {
@@ -101,6 +101,17 @@ export function subscribeToPublicSnapshot(onChange, onError = null) {
   return onValue(
     ref(db, 'public_stats'),
     (snapshot) => onChange(snapshot.exists() ? snapshot.val() : null),
+    (error) => {
+      if (onError) onError(error);
+    },
+  );
+}
+
+/** Живая подписка на связь с Realtime Database (.info/connected). */
+export function subscribeToConnection(onChange, onError = null) {
+  return onValue(
+    ref(db, '.info/connected'),
+    (snapshot) => onChange(snapshot.val() === true),
     (error) => {
       if (onError) onError(error);
     },

@@ -1537,6 +1537,24 @@ textarea:-webkit-autofill {
   flex: 1;
   min-width: 0;
 }
+
+/* Частота автообновления публичной статистики */
+.stats-auto-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.stats-auto-row .input {
+  flex: none;
+  width: 84px;
+  text-align: center;
+}
+.stats-auto-row .input:disabled {
+  opacity: 0.5;
+}
 .admin-empty {
   padding: 6px 2px;
   font-size: 13px;

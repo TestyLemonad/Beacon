@@ -1,4 +1,4 @@
-import * as Invites from '../services/invites.js?v=26.11.22.03';
+import * as Invites from '../services/invites.js?v=26.11.22.08';
 
 /**
  * Общее состояние приложения
@@ -47,6 +47,7 @@ export const state = {
   peerSettings: {},         // настройки собеседника (приватность визита)
   typingMap: new Map(),     // uid -> { name, ts } в активном чате
   settings: { lastSeenPrivacy: 'all' }, // мои настройки
+  settingsLoaded: false,    // /user_settings/$uid уже прочитан
   devPromoChat: null,       // данные канала @dev для промо-строки вверху списка
 
   // Супер-админ (тестовые права) и баны
