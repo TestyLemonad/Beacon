@@ -178,6 +178,7 @@ export const dom = {
   // Настройки пользователя (по клику на логотип)
   prefsOverlay: $('prefs-overlay'),
   prefsClose: $('prefs-close'),
+  prefsVersion: $('prefs-version'),
   prefsProfileBtn: $('prefs-profile-btn'),
   prefsProfileHint: $('prefs-profile-hint'),
   prefsAppearanceBtn: $('prefs-appearance-btn'),

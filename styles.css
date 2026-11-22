@@ -1134,6 +1134,26 @@ textarea:-webkit-autofill {
   line-height: 1;
   color: var(--text-muted);
 }
+.settings-footer {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  letter-spacing: 0.3px;
+  color: var(--text-muted);
+}
+.settings-footer-version {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+.settings-footer-version::before {
+  content: "·";
+  margin-right: 6px;
+}
 
 /* ---------- Карточка цели: юзернеймы и статус ---------- */
 .target-admin-head {

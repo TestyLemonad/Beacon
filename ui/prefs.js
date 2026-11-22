@@ -1,21 +1,21 @@
-import * as Auth from '../services/auth.js?v=78';
-import * as Chat from '../services/chat.js?v=78';
-import * as ColorPicker from '../color-picker.js?v=78';
-import * as Sessions from '../services/sessions.js?v=78';
-import { closeTargetAdmin, refreshReservedNameCache, refreshUsernameAdminBlocks } from './admin-target.js?v=78';
-import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=78';
-import { logoutCurrentUser, passwordResetError } from './auth-screen.js?v=78';
-import { archivedChats } from './chat-list-menu.js?v=78';
-import { renderChatList } from './chat-list.js?v=78';
-import { renderMainPanel } from './chat-view.js?v=78';
-import { dom } from './dom.js?v=78';
-import { myNotificationSettings, notificationsSupported, renderNotificationSettings, requestNotificationPermission, saveNotificationSetting, sendTestNotification } from './notifications.js?v=78';
-import { openProfileModal } from './profile-modal.js?v=78';
-import { adminRightsOn, createIcon, getProfileName } from './profile-view.js?v=78';
-import { renderSearchResults } from './search.js?v=78';
-import { state } from './state.js?v=78';
-import { resetStatusForm } from './status-admin.js?v=78';
-import { createEl, formatDayLabel, formatLastSeen, formatTime, toast } from './utils.js?v=78';
+import * as Auth from '../services/auth.js?v=26.11.22.03';
+import * as Chat from '../services/chat.js?v=26.11.22.03';
+import * as ColorPicker from '../color-picker.js?v=26.11.22.03';
+import * as Sessions from '../services/sessions.js?v=26.11.22.03';
+import { closeTargetAdmin, refreshReservedNameCache, refreshUsernameAdminBlocks } from './admin-target.js?v=26.11.22.03';
+import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.11.22.03';
+import { logoutCurrentUser, passwordResetError } from './auth-screen.js?v=26.11.22.03';
+import { archivedChats } from './chat-list-menu.js?v=26.11.22.03';
+import { renderChatList } from './chat-list.js?v=26.11.22.03';
+import { renderMainPanel } from './chat-view.js?v=26.11.22.03';
+import { dom } from './dom.js?v=26.11.22.03';
+import { myNotificationSettings, notificationsSupported, renderNotificationSettings, requestNotificationPermission, saveNotificationSetting, sendTestNotification } from './notifications.js?v=26.11.22.03';
+import { openProfileModal } from './profile-modal.js?v=26.11.22.03';
+import { adminRightsOn, createIcon, getProfileName } from './profile-view.js?v=26.11.22.03';
+import { renderSearchResults } from './search.js?v=26.11.22.03';
+import { state } from './state.js?v=26.11.22.03';
+import { resetStatusForm } from './status-admin.js?v=26.11.22.03';
+import { buildVersion, createEl, formatDayLabel, formatLastSeen, formatTime, toast } from './utils.js?v=26.11.22.03';
 
 /**
  * Настройки пользователя, безопасность, сессии и удаление аккаунта
@@ -133,6 +133,13 @@ export function renderPrefsModal() {
   dom.prefsDeleteAccountHint.textContent = isRoot
     ? 'Профиль, настройки, чаты и подписки будут удалены, права супер-администратора сняты. Сообщения останутся, а имя изменится на «Удалённый аккаунт». Восстановить аккаунт нельзя.'
     : 'Профиль, настройки, чаты и подписки будут удалены. Сообщения останутся, а имя изменится на «Удалённый аккаунт». Восстановить аккаунт нельзя.';
+
+  // Подвал: версия загруженной сборки (см. buildVersion в utils.js).
+  if (dom.prefsVersion) {
+    const version = buildVersion();
+    dom.prefsVersion.textContent = version ? `версия ${version}` : '';
+    dom.prefsVersion.classList.toggle('hidden', !version);
+  }
 }
 
 /** Способы входа (пароль / Google): строки со статусом и кнопками. */

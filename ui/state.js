@@ -1,4 +1,4 @@
-import * as Invites from '../services/invites.js?v=78';
+import * as Invites from '../services/invites.js?v=26.11.22.03';
 
 /**
  * Общее состояние приложения

@@ -1,11 +1,11 @@
-import * as Chat from '../services/chat.js?v=78';
-import { EMPTY_CHAT_META, getChatMeta, scheduleChatListRender } from './chat-list.js?v=78';
-import { selectChat } from './chat-view.js?v=78';
-import { dom } from './dom.js?v=78';
-import { renderPrefsModal } from './prefs.js?v=78';
-import { getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=78';
-import { state } from './state.js?v=78';
-import { formatTime, toast } from './utils.js?v=78';
+import * as Chat from '../services/chat.js?v=26.11.22.03';
+import { EMPTY_CHAT_META, getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.11.22.03';
+import { selectChat } from './chat-view.js?v=26.11.22.03';
+import { dom } from './dom.js?v=26.11.22.03';
+import { renderPrefsModal } from './prefs.js?v=26.11.22.03';
+import { getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.11.22.03';
+import { state } from './state.js?v=26.11.22.03';
+import { formatTime, toast } from './utils.js?v=26.11.22.03';
 
 /**
  * Уведомления в браузере: разрешение, звук, мьют и тестовое уведомление

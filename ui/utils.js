@@ -1,4 +1,4 @@
-import { dom } from './dom.js?v=78';
+import { dom } from './dom.js?v=26.11.22.03';
 
 /**
  * Общие утилиты и всплывающие сообщения
@@ -86,6 +86,19 @@ export function plural(count, forms) {
 /** Склонение: plural(3, ['просмотр', 'просмотра', 'просмотров']). */
 export function pluralViews(count) {
   return plural(count, ['просмотр', 'просмотра', 'просмотров']);
+}
+
+/**
+ * Версия сборки — параметр `?v=` у самого модуля.
+ * Его проставляет tools/version.mjs, поэтому подпись в интерфейсе всегда
+ * совпадает с фактически загруженным кодом и не требует отдельных запросов.
+ */
+export function buildVersion() {
+  try {
+    return new URL(import.meta.url).searchParams.get('v') || '';
+  } catch {
+    return '';
+  }
 }
 
 /** Хелпер создания элементов. Пользовательский текст попадает только через textContent. */

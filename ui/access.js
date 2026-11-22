@@ -1,14 +1,14 @@
-import * as Chat from '../services/chat.js?v=78';
-import { logoutCurrentUser } from './auth-screen.js?v=78';
-import { renderChatList } from './chat-list.js?v=78';
-import { renderChatMenu } from './chat-menu.js?v=78';
-import { renderMainPanel } from './chat-view.js?v=78';
-import { dom } from './dom.js?v=78';
-import { closePrefsModal } from './prefs.js?v=78';
-import { applyProfileAvatar, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=78';
-import { renderSearchResults } from './search.js?v=78';
-import { state } from './state.js?v=78';
-import { createEl, toast } from './utils.js?v=78';
+import * as Chat from '../services/chat.js?v=26.11.22.03';
+import { logoutCurrentUser } from './auth-screen.js?v=26.11.22.03';
+import { renderChatList } from './chat-list.js?v=26.11.22.03';
+import { renderChatMenu } from './chat-menu.js?v=26.11.22.03';
+import { renderMainPanel } from './chat-view.js?v=26.11.22.03';
+import { dom } from './dom.js?v=26.11.22.03';
+import { closePrefsModal } from './prefs.js?v=26.11.22.03';
+import { applyProfileAvatar, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=26.11.22.03';
+import { renderSearchResults } from './search.js?v=26.11.22.03';
+import { state } from './state.js?v=26.11.22.03';
+import { createEl, toast } from './utils.js?v=26.11.22.03';
 
 /**
  * Чёрный список, баны и экраны ограничения доступа
