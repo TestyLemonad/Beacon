@@ -1,15 +1,15 @@
-import * as Chat from '../services/chat.js?v=77';
-import * as Emoji from '../emoji.js?v=77';
-import { renderChatList } from './chat-list.js?v=77';
-import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=77';
-import { autoGrowComposer, cancelComposerMode, clearOwnTyping, restoreDraftIntoComposer } from './composer.js?v=77';
-import { dom } from './dom.js?v=77';
-import { closeMsgMenu } from './message-menu.js?v=77';
-import { buildMessageText, flashMessage, renderMessages, resetMessages, scheduleMessagesRender } from './messages.js?v=77';
-import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=77';
-import { exitSearchMode, syncChatUrl } from './search.js?v=77';
-import { state } from './state.js?v=77';
-import { createEl, plural, toast } from './utils.js?v=77';
+import * as Chat from '../services/chat.js?v=78';
+import * as Emoji from '../emoji.js?v=78';
+import { renderChatList } from './chat-list.js?v=78';
+import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=78';
+import { autoGrowComposer, cancelComposerMode, clearOwnTyping, restoreDraftIntoComposer } from './composer.js?v=78';
+import { dom } from './dom.js?v=78';
+import { closeMsgMenu } from './message-menu.js?v=78';
+import { buildMessageText, flashMessage, renderMessages, resetMessages, scheduleMessagesRender } from './messages.js?v=78';
+import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=78';
+import { exitSearchMode, syncChatUrl } from './search.js?v=78';
+import { state } from './state.js?v=78';
+import { createEl, plural, toast } from './utils.js?v=78';
 
 /**
  * Активный чат, предпросмотр канала, закрепы и лента
@@ -449,6 +449,18 @@ function cyclePin() {
 export function initChatView() {
   dom.backBtn.addEventListener('click', () => document.body.classList.remove('chat-open'));
   dom.previewBackBtn.addEventListener('click', closeChannelPreview);
+
+  // Экранная клавиатура уменьшает видимую область. Если лента была прижата
+  // к низу, остаёмся на последнем сообщении, а не уезжаем в историю.
+  // Колбэк в rAF идёт после пересчёта высоты приложения в app.js.
+  window.visualViewport?.addEventListener('resize', () => {
+    requestAnimationFrame(() => {
+      if (state.stickToBottom && state.activeChatId) {
+        dom.messages.scrollTop = dom.messages.scrollHeight;
+      }
+    });
+  });
+
   let messagesScrollFrame = 0;
   dom.messages.addEventListener('scroll', () => {
     // Скролл приходит десятками событий в секунду: измерения и перерисовку

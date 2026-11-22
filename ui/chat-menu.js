@@ -1,16 +1,16 @@
-import * as Chat from '../services/chat.js?v=77';
-import * as Emoji from '../emoji.js?v=77';
-import { setBlocked, setUserBanned } from './access.js?v=77';
-import { openTargetAdmin, refreshReservedNameCache } from './admin-target.js?v=77';
-import { openSettingsModal } from './chat-settings.js?v=77';
-import { closeActiveChat, updateChatStatus } from './chat-view.js?v=77';
-import { dom } from './dom.js?v=77';
-import { openStatsModal } from './extras.js?v=77';
-import { buildMessageText } from './messages.js?v=77';
-import { applyChatMute, isChatMuted } from './notifications.js?v=77';
-import { adminRightsOn, applyAliasHint, applyChatAvatar, applyProfileAvatar, applyStatus, chatItemStatus, createIcon, getChatTitle, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=77';
-import { state } from './state.js?v=77';
-import { createEl, toast } from './utils.js?v=77';
+import * as Chat from '../services/chat.js?v=78';
+import * as Emoji from '../emoji.js?v=78';
+import { setBlocked, setUserBanned } from './access.js?v=78';
+import { openTargetAdmin, refreshReservedNameCache } from './admin-target.js?v=78';
+import { openSettingsModal } from './chat-settings.js?v=78';
+import { closeActiveChat, updateChatStatus } from './chat-view.js?v=78';
+import { dom } from './dom.js?v=78';
+import { openStatsModal } from './extras.js?v=78';
+import { buildMessageText } from './messages.js?v=78';
+import { applyChatMute, isChatMuted } from './notifications.js?v=78';
+import { adminRightsOn, applyAliasHint, applyChatAvatar, applyProfileAvatar, applyStatus, chatItemStatus, createIcon, getChatTitle, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=78';
+import { state } from './state.js?v=78';
+import { createEl, toast } from './utils.js?v=78';
 
 /**
  * Всплывающее меню чата (клик по аватарке в шапке)

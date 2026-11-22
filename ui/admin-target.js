@@ -1,18 +1,18 @@
-import * as Chat from '../services/chat.js?v=77';
-import * as ColorPicker from '../color-picker.js?v=77';
-import * as Emoji from '../emoji.js?v=77';
-import { ALIAS_SKIP_REASONS } from './admin-usernames.js?v=77';
-import { normalizeHex } from './avatar-editor.js?v=77';
-import { renderChatList } from './chat-list.js?v=77';
-import { renderChatMenu } from './chat-menu.js?v=77';
-import { renderMainPanel } from './chat-view.js?v=77';
-import { dom } from './dom.js?v=77';
-import { renderProfileAdminRow, renderProfileAliases } from './profile-modal.js?v=77';
-import { adminRightsOn, aliasesForTarget, applyAvatar, applyChatAvatar, applyProfileAvatar, buildStatusBadge, chatStatusFor, getChatTitle, getProfileName, readableStatusTextColor, userStatusFor } from './profile-view.js?v=77';
-import { renderSearchResults } from './search.js?v=77';
-import { state } from './state.js?v=77';
-import { clearStatusOfTarget, statusWriteError, writeStatusToTarget } from './status-admin.js?v=77';
-import { createEl, toast } from './utils.js?v=77';
+import * as Chat from '../services/chat.js?v=78';
+import * as ColorPicker from '../color-picker.js?v=78';
+import * as Emoji from '../emoji.js?v=78';
+import { ALIAS_SKIP_REASONS } from './admin-usernames.js?v=78';
+import { normalizeHex } from './avatar-editor.js?v=78';
+import { renderChatList } from './chat-list.js?v=78';
+import { renderChatMenu } from './chat-menu.js?v=78';
+import { renderMainPanel } from './chat-view.js?v=78';
+import { dom } from './dom.js?v=78';
+import { renderProfileAdminRow, renderProfileAliases } from './profile-modal.js?v=78';
+import { adminRightsOn, aliasesForTarget, applyAvatar, applyChatAvatar, applyProfileAvatar, buildStatusBadge, chatStatusFor, getChatTitle, getProfileName, readableStatusTextColor, userStatusFor } from './profile-view.js?v=78';
+import { renderSearchResults } from './search.js?v=78';
+import { state } from './state.js?v=78';
+import { clearStatusOfTarget, statusWriteError, writeStatusToTarget } from './status-admin.js?v=78';
+import { createEl, toast } from './utils.js?v=78';
 
 /**
  * Карточка цели для супер-админа: юзернеймы, резерв, статус, удаление

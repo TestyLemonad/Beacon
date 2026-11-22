@@ -1,17 +1,17 @@
-import * as Auth from '../services/auth.js?v=77';
-import * as Chat from '../services/chat.js?v=77';
-import * as Invites from '../services/invites.js?v=77';
-import * as Sessions from '../services/sessions.js?v=77';
-import { hideBannedScreen, renderBlockedList, showBannedScreen, showDeletedScreen } from './access.js?v=77';
-import { clearInviteParamFromUrl, hideBootScreen, hideInviteGateScreen, showAuthScreen, showInviteGateScreen, showOnboardingScreen } from './auth-screen.js?v=77';
-import { renderChatList } from './chat-list.js?v=77';
-import { renderMainPanel } from './chat-view.js?v=77';
-import { dom } from './dom.js?v=77';
-import { askNotificationPermissionAfterLogin } from './notifications.js?v=77';
-import { updateSidebarUser } from './profile-view.js?v=77';
-import { applyDeepLink, renderSearchResults } from './search.js?v=77';
-import { state } from './state.js?v=77';
-import { ensureSessionStarted, scheduleLoginIndexBackfill, startChatListSubscriptions, startSubscriptions, teardownSubscriptions } from './subscriptions.js?v=77';
+import * as Auth from '../services/auth.js?v=78';
+import * as Chat from '../services/chat.js?v=78';
+import * as Invites from '../services/invites.js?v=78';
+import * as Sessions from '../services/sessions.js?v=78';
+import { hideBannedScreen, renderBlockedList, showBannedScreen, showDeletedScreen } from './access.js?v=78';
+import { clearInviteParamFromUrl, hideBootScreen, hideInviteGateScreen, showAuthScreen, showInviteGateScreen, showOnboardingScreen } from './auth-screen.js?v=78';
+import { renderChatList } from './chat-list.js?v=78';
+import { renderMainPanel } from './chat-view.js?v=78';
+import { dom } from './dom.js?v=78';
+import { askNotificationPermissionAfterLogin } from './notifications.js?v=78';
+import { updateSidebarUser } from './profile-view.js?v=78';
+import { applyDeepLink, renderSearchResults } from './search.js?v=78';
+import { state } from './state.js?v=78';
+import { ensureSessionStarted, scheduleLoginIndexBackfill, startChatListSubscriptions, startSubscriptions, teardownSubscriptions } from './subscriptions.js?v=78';
 
 /**
  * Маршрутизация по состоянию авторизации

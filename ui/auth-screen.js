@@ -1,15 +1,15 @@
-import * as Auth from '../services/auth.js?v=77';
-import * as Chat from '../services/chat.js?v=77';
-import * as Invites from '../services/invites.js?v=77';
-import * as Sessions from '../services/sessions.js?v=77';
-import { hideBannedScreen } from './access.js?v=77';
-import { flushDrafts } from './composer.js?v=77';
-import { dom } from './dom.js?v=77';
-import { closePrefsModal } from './prefs.js?v=77';
-import { saveProfileForm } from './profile-modal.js?v=77';
-import { enqueueRoute, enterMessenger } from './router.js?v=77';
-import { deepLink, state } from './state.js?v=77';
-import { toast } from './utils.js?v=77';
+import * as Auth from '../services/auth.js?v=78';
+import * as Chat from '../services/chat.js?v=78';
+import * as Invites from '../services/invites.js?v=78';
+import * as Sessions from '../services/sessions.js?v=78';
+import { hideBannedScreen } from './access.js?v=78';
+import { flushDrafts } from './composer.js?v=78';
+import { dom } from './dom.js?v=78';
+import { closePrefsModal } from './prefs.js?v=78';
+import { saveProfileForm } from './profile-modal.js?v=78';
+import { enqueueRoute, enterMessenger } from './router.js?v=78';
+import { deepLink, state } from './state.js?v=78';
+import { toast } from './utils.js?v=78';
 
 /**
  * Экраны входа, регистрации, инвайта и онбординга

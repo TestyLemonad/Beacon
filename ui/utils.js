@@ -1,4 +1,4 @@
-import { dom } from './dom.js?v=77';
+import { dom } from './dom.js?v=78';
 
 /**
  * Общие утилиты и всплывающие сообщения

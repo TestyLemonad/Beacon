@@ -1,11 +1,11 @@
-import * as Chat from '../services/chat.js?v=77';
-import * as ColorPicker from '../color-picker.js?v=77';
-import { draftAvatar, normalizeHex } from './avatar-editor.js?v=77';
-import { closeActiveChat } from './chat-view.js?v=77';
-import { dom } from './dom.js?v=77';
-import { adminRightsOn, applyAliasHint, applyChatAvatar, applyProfileAvatar, buildUserNameWithStatus, getChatTitle, getProfileName, hydrateUsers } from './profile-view.js?v=77';
-import { state } from './state.js?v=77';
-import { AVATAR_COLORS, createEl, toast } from './utils.js?v=77';
+import * as Chat from '../services/chat.js?v=78';
+import * as ColorPicker from '../color-picker.js?v=78';
+import { draftAvatar, normalizeHex } from './avatar-editor.js?v=78';
+import { closeActiveChat } from './chat-view.js?v=78';
+import { dom } from './dom.js?v=78';
+import { adminRightsOn, applyAliasHint, applyChatAvatar, applyProfileAvatar, buildUserNameWithStatus, getChatTitle, getProfileName, hydrateUsers } from './profile-view.js?v=78';
+import { state } from './state.js?v=78';
+import { AVATAR_COLORS, createEl, toast } from './utils.js?v=78';
 
 /**
  * Настройки группы/канала, администраторы, участники и аватар чата

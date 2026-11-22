@@ -1,14 +1,14 @@
-import * as Chat from '../services/chat.js?v=77';
-import * as Emoji from '../emoji.js?v=77';
-import { archivedChats, openChatCtxMenu } from './chat-list-menu.js?v=77';
-import { selectChat } from './chat-view.js?v=77';
-import { dom } from './dom.js?v=77';
-import { syncMessageList } from './messages.js?v=77';
-import { chatMuteInfo, isChatMuted } from './notifications.js?v=77';
-import { closePrefsModal } from './prefs.js?v=77';
-import { CHAT_TYPE_ICONS, applyChatAvatar, buildNameWithStatus, chatItemStatus, chatStatusFor, createIcon, getChatPreview, getChatStatus, getChatTitle, getPrivatePeerUid, hydrateUsers } from './profile-view.js?v=77';
-import { DEV_CHANNEL_ID, state } from './state.js?v=77';
-import { createEl, formatListTime, toast } from './utils.js?v=77';
+import * as Chat from '../services/chat.js?v=78';
+import * as Emoji from '../emoji.js?v=78';
+import { archivedChats, openChatCtxMenu } from './chat-list-menu.js?v=78';
+import { selectChat } from './chat-view.js?v=78';
+import { dom } from './dom.js?v=78';
+import { syncMessageList } from './messages.js?v=78';
+import { chatMuteInfo, isChatMuted } from './notifications.js?v=78';
+import { closePrefsModal } from './prefs.js?v=78';
+import { CHAT_TYPE_ICONS, applyChatAvatar, buildNameWithStatus, chatItemStatus, chatStatusFor, createIcon, getChatPreview, getChatStatus, getChatTitle, getPrivatePeerUid, hydrateUsers } from './profile-view.js?v=78';
+import { DEV_CHANNEL_ID, state } from './state.js?v=78';
+import { createEl, formatListTime, toast } from './utils.js?v=78';
 
 /**
  * Список чатов, архив и промо-канал @dev

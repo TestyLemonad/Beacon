@@ -113,6 +113,9 @@ img {
 .screen {
   height: 100vh;
   height: 100dvh;
+  /* Высота видимой области: обновляется из visualViewport, чтобы шапка
+     не уезжала вверх, когда открывается экранная клавиатура. */
+  height: var(--app-height, 100dvh);
 }
 
 .btn {

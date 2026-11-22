@@ -1,11 +1,11 @@
-import * as Chat from '../services/chat.js?v=77';
-import { buildChatListItem, sortedChats, visibleChats } from './chat-list.js?v=77';
-import { openChannelPreview, openChannelReadOnly, selectChat } from './chat-view.js?v=77';
-import { dom } from './dom.js?v=77';
-import { flashMessage } from './messages.js?v=77';
-import { CHAT_TYPE_ICONS, applyChatAvatar, applyProfileAvatar, buildNameWithStatus, buildUserNameWithStatus, chatStatusFor, getChatTitle, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=77';
-import { deepLink, state } from './state.js?v=77';
-import { createEl, formatListTime, plural, toast } from './utils.js?v=77';
+import * as Chat from '../services/chat.js?v=78';
+import { buildChatListItem, sortedChats, visibleChats } from './chat-list.js?v=78';
+import { openChannelPreview, openChannelReadOnly, selectChat } from './chat-view.js?v=78';
+import { dom } from './dom.js?v=78';
+import { flashMessage } from './messages.js?v=78';
+import { CHAT_TYPE_ICONS, applyChatAvatar, applyProfileAvatar, buildNameWithStatus, buildUserNameWithStatus, chatStatusFor, getChatTitle, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=78';
+import { deepLink, state } from './state.js?v=78';
+import { createEl, formatListTime, plural, toast } from './utils.js?v=78';
 
 /**
  * Поиск: пользователи по @юзернейму, каналы, свои чаты и сообщения
@@ -427,6 +427,9 @@ export function renderSearchResults() {
 }
 
 function enterSearchMode() {
+  // На телефоне поиск живёт в сайдбаре: открываем его вместо чата, чтобы
+  // результаты (например, по хэштегу) были видны сразу, без кнопки «назад».
+  if (window.innerWidth <= 768) document.body.classList.remove('chat-open');
   dom.searchResults.classList.remove('hidden');
   dom.chatListWrap.classList.add('hidden');
 }

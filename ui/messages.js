@@ -1,13 +1,13 @@
-import * as Chat from '../services/chat.js?v=77';
-import * as Emoji from '../emoji.js?v=77';
-import { buildUnreadDivider, renderPinBar, selectChat } from './chat-view.js?v=77';
-import { dom } from './dom.js?v=77';
-import { openCommentsModal } from './extras.js?v=77';
-import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=77';
-import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=77';
-import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=77';
-import { state } from './state.js?v=77';
-import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=77';
+import * as Chat from '../services/chat.js?v=78';
+import * as Emoji from '../emoji.js?v=78';
+import { buildUnreadDivider, renderPinBar, selectChat } from './chat-view.js?v=78';
+import { dom } from './dom.js?v=78';
+import { openCommentsModal } from './extras.js?v=78';
+import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=78';
+import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=78';
+import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=78';
+import { state } from './state.js?v=78';
+import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=78';
 
 /**
  * Лента сообщений: рендер, опросы, просмотры, комментарии
