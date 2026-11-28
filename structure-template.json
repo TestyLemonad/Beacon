@@ -499,6 +499,58 @@
     "user4_id": true
   },
 
+  "calls": {
+    "call_1": {
+      "callerUid": "user1_id",
+      "calleeUid": "user2_id",
+      "type": "video",
+      "status": "accepted",
+      "createdAt": 1728724700,
+      "acceptedAt": 1728724705,
+      "offer": {
+        "type": "offer",
+        "sdp": "v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\n...",
+        "from": "user1_id"
+      },
+      "answer": {
+        "type": "answer",
+        "sdp": "v=0\r\no=- 7611731400430051336 2 IN IP4 127.0.0.1\r\n...",
+        "from": "user2_id"
+      },
+      "callerCandidates": {
+        "candidate_1": {
+          "candidate": "candidate:842163049 1 udp 1677729535 192.0.2.1 54321 typ srflx",
+          "sdpMid": "0",
+          "sdpMLineIndex": 0
+        }
+      },
+      "calleeCandidates": {
+        "candidate_2": {
+          "candidate": "candidate:1532098467 1 udp 1677729535 198.51.100.1 54322 typ srflx",
+          "sdpMid": "0",
+          "sdpMLineIndex": 0
+        }
+      },
+      "camera": {
+        "user1_id": true,
+        "user2_id": true
+      }
+    }
+  },
+
+  "incoming_calls": {
+    "user2_id": {
+      "call_1": {
+        "callId": "call_1",
+        "callerUid": "user1_id",
+        "calleeUid": "user2_id",
+        "type": "video",
+        "status": "ringing",
+        "createdAt": 1728724700
+      }
+    }
+  },
+
   "public_stats": {
     "version": 1,
     "updatedAt": 1728724600,

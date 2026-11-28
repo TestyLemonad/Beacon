@@ -147,6 +147,45 @@
       }
     },
 
+    "calls": {
+      "$callId": {
+        ".read": "auth != null && (data.child('callerUid').val() === auth.uid || data.child('calleeUid').val() === auth.uid)",
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!data.exists() && newData.exists() && newData.child('callerUid').val() === auth.uid && newData.child('calleeUid').isString()) || (data.exists() && (data.child('callerUid').val() === auth.uid || data.child('calleeUid').val() === auth.uid)))",
+        ".validate": "!newData.exists() || (newData.hasChildren(['callerUid', 'calleeUid', 'type', 'status', 'createdAt']) && newData.child('callerUid').isString() && newData.child('calleeUid').isString() && (newData.child('type').val() === 'audio' || newData.child('type').val() === 'video') && (newData.child('status').val() === 'ringing' || newData.child('status').val() === 'accepted' || newData.child('status').val() === 'declined' || newData.child('status').val() === 'ended' || newData.child('status').val() === 'missed') && newData.child('createdAt').isNumber())",
+        "offer": {
+          ".validate": "!newData.exists() || (newData.child('type').val() === 'offer' && newData.child('sdp').isString())"
+        },
+        "answer": {
+          ".validate": "!newData.exists() || (newData.child('type').val() === 'answer' && newData.child('sdp').isString())"
+        },
+        "callerCandidates": {
+          "$candidateId": {
+            ".validate": "!newData.exists() || newData.child('candidate').isString()"
+          }
+        },
+        "calleeCandidates": {
+          "$candidateId": {
+            ".validate": "!newData.exists() || newData.child('candidate').isString()"
+          }
+        },
+        "camera": {
+          "$uid": {
+            ".validate": "!newData.exists() || newData.isBoolean()"
+          }
+        }
+      }
+    },
+
+    "incoming_calls": {
+      "$calleeUid": {
+        ".read": "auth != null && auth.uid === $calleeUid",
+        "$callId": {
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!data.exists() && newData.exists() && newData.child('callerUid').val() === auth.uid && newData.child('calleeUid').val() === $calleeUid && newData.child('callId').val() === $callId) || (data.exists() && (data.child('callerUid').val() === auth.uid || auth.uid === $calleeUid)))",
+          ".validate": "!newData.exists() || (newData.hasChildren(['callId', 'callerUid', 'calleeUid', 'type', 'status', 'createdAt']) && newData.child('callId').isString() && newData.child('callerUid').isString() && newData.child('calleeUid').isString() && (newData.child('type').val() === 'audio' || newData.child('type').val() === 'video') && newData.child('status').val() === 'ringing' && newData.child('createdAt').isNumber())"
+        }
+      }
+    },
+
     "public_stats": {
       ".read": true,
       ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true)"

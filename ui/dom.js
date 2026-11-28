@@ -82,6 +82,8 @@ export const dom = {
   chatHeaderAvatar: $('chat-header-avatar'),
   chatTitle: $('chat-title'),
   chatStatus: $('chat-status'),
+  callAudioBtn: $('call-audio-btn'),
+  callVideoBtn: $('call-video-btn'),
   messages: $('messages'),
   channelLocked: $('channel-locked'),
   messageForm: $('message-form'),
@@ -484,6 +486,29 @@ export const dom = {
 
   // Уведомления
   toast: $('toast'),
+
+  // Звонки: входящий вызов и окно активного разговора
+  callIncomingOverlay: $('call-incoming-overlay'),
+  callIncomingAvatar: $('call-incoming-avatar'),
+  callIncomingName: $('call-incoming-name'),
+  callIncomingType: $('call-incoming-type'),
+  callAcceptBtn: $('call-accept-btn'),
+  callDeclineBtn: $('call-decline-btn'),
+  callWidget: $('call-widget'),
+  callWidgetHead: $('call-widget-head'),
+  callWidgetPeer: $('call-widget-peer'),
+  callWidgetStatus: $('call-widget-status'),
+  callWidgetTimer: $('call-widget-timer'),
+  callMinimizeBtn: $('call-minimize-btn'),
+  callStage: $('call-stage'),
+  callRemoteVideo: $('call-remote-video'),
+  callRemoteAudio: $('call-remote-audio'),
+  callLocalVideo: $('call-local-video'),
+  callPeerAvatar: $('call-peer-avatar'),
+  callLocalAvatar: $('call-local-avatar'),
+  callMuteBtn: $('call-mute-btn'),
+  callCameraBtn: $('call-camera-btn'),
+  callHangupBtn: $('call-hangup-btn'),
 
   // Экран требования инвайт-кода (новый аккаунт без приглашения)
   inviteGateScreen: $('invite-gate-screen'),

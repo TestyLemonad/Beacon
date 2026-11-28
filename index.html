@@ -21,46 +21,46 @@
   <!-- Запрещаем эвристическое кеширование, чтобы браузер всегда брал свежие модули -->
   <meta http-equiv="Cache-Control" content="no-cache" />
 
-  <link rel="stylesheet" href="styles.css?v=26.11.22.08" />
+  <link rel="stylesheet" href="styles.css?v=26.11.28.03" />
 
   <!-- Модули грузим параллельно, а не водопадом «app.js → сервисы → SDK».
        Без этого браузер узнаёт о зависимостях только после разбора app.js. -->
-  <link rel="modulepreload" href="app.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="services/auth.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="services/chat.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="services/sessions.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="services/invites.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="emoji.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="color-picker.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="firebase-config.js?v=26.11.22.08" />
+  <link rel="modulepreload" href="app.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="services/auth.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="services/chat.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="services/sessions.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="services/invites.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="emoji.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="color-picker.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="firebase-config.js?v=26.11.28.03" />
   <!-- Экраны интерфейса: раньше жили в app.js, теперь отдельные модули -->
-  <link rel="modulepreload" href="ui/dom.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/state.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/utils.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/access.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/admin-target.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/admin-usernames.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/auth-screen.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/avatar-editor.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/chat-list.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/chat-list-menu.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/chat-menu.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/chat-settings.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/chat-view.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/composer.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/extras.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/hotkeys.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/message-menu.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/messages.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/new-chat.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/notifications.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/prefs.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/profile-modal.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/profile-view.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/router.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/search.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/status-admin.js?v=26.11.22.08" />
-  <link rel="modulepreload" href="ui/subscriptions.js?v=26.11.22.08" />
+  <link rel="modulepreload" href="ui/dom.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/state.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/utils.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/access.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/admin-target.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/admin-usernames.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/auth-screen.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/avatar-editor.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/chat-list.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/chat-list-menu.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/chat-menu.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/chat-settings.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/chat-view.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/composer.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/extras.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/hotkeys.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/message-menu.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/messages.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/new-chat.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/notifications.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/prefs.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/profile-modal.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/profile-view.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/router.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/search.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/status-admin.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/subscriptions.js?v=26.11.28.03" />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js" crossorigin />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js" crossorigin />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js" crossorigin />
@@ -484,6 +484,23 @@
             <h2 id="chat-title">…</h2>
             <p id="chat-status"></p>
           </div>
+          <div class="chat-header-actions">
+            <button id="call-audio-btn" class="icon-btn chat-call-btn hidden" type="button"
+                    title="Аудиозвонок" aria-label="Аудиозвонок">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
+                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+              </svg>
+            </button>
+            <button id="call-video-btn" class="icon-btn chat-call-btn hidden" type="button"
+                    title="Видеозвонок" aria-label="Видеозвонок">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M23 7l-7 5 7 5V7z" />
+                <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+              </svg>
+            </button>
+          </div>
         </header>
 
         <!-- Закреп: показывается самое свежее, клик листает закрепы по кругу -->
@@ -557,6 +574,103 @@
         </form>
       </div>
     </main>
+  </div>
+
+  <!-- ============================================================
+       Звонки: входящий вызов и окно активного разговора
+       ============================================================ -->
+  <div id="call-incoming-overlay" class="overlay call-incoming-overlay hidden">
+    <div class="call-incoming-card" role="dialog" aria-modal="true" aria-labelledby="call-incoming-name">
+      <div id="call-incoming-avatar" class="avatar call-incoming-avatar"></div>
+      <h3 id="call-incoming-name">Входящий звонок</h3>
+      <p id="call-incoming-type" class="call-incoming-type">Аудиозвонок</p>
+      <div class="call-incoming-actions">
+        <button id="call-decline-btn" class="call-action-btn decline" type="button"
+                title="Отклонить" aria-label="Отклонить">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 2 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91" />
+            <line x1="23" y1="1" x2="1" y2="23" />
+          </svg>
+        </button>
+        <button id="call-accept-btn" class="call-action-btn accept" type="button"
+                title="Принять" aria-label="Принять">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="call-widget" class="call-widget hidden" role="dialog" aria-label="Активный звонок">
+    <div id="call-widget-head" class="call-widget-head">
+      <div class="call-widget-head-info">
+        <span id="call-widget-peer" class="call-widget-peer"></span>
+        <span id="call-widget-status" class="call-widget-status"></span>
+      </div>
+      <span id="call-widget-timer" class="call-widget-timer">00:00</span>
+      <button id="call-minimize-btn" class="call-minimize-btn" type="button"
+              title="Свернуть" aria-label="Свернуть">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
+      </button>
+    </div>
+
+    <div id="call-stage" class="call-stage">
+      <video id="call-remote-video" class="call-video call-remote-video" autoplay playsinline muted></video>
+      <audio id="call-remote-audio" class="call-remote-audio" autoplay></audio>
+      <div class="call-audio-stage">
+        <div id="call-peer-avatar" class="avatar call-peer-avatar"></div>
+        <div id="call-local-avatar" class="avatar call-local-avatar"></div>
+      </div>
+      <video id="call-local-video" class="call-video call-local-video hidden" autoplay playsinline muted></video>
+    </div>
+
+    <div class="call-controls">
+      <button id="call-mute-btn" class="call-control-btn" type="button"
+              title="Выключить микрофон" aria-label="Выключить микрофон">
+        <svg class="call-icon-on" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+          <line x1="12" y1="19" x2="12" y2="23" />
+          <line x1="8" y1="23" x2="16" y2="23" />
+        </svg>
+        <svg class="call-icon-off" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="1" y1="1" x2="23" y2="23" />
+          <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6" />
+          <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23" />
+          <line x1="12" y1="19" x2="12" y2="23" />
+          <line x1="8" y1="23" x2="16" y2="23" />
+        </svg>
+      </button>
+      <button id="call-camera-btn" class="call-control-btn is-off" type="button"
+              title="Включить камеру" aria-label="Включить камеру">
+        <svg class="call-icon-on" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M23 7l-7 5 7 5V7z" />
+          <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+        </svg>
+        <svg class="call-icon-off" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="1" y1="1" x2="23" y2="23" />
+          <path d="M21 7l-4 3M16 5H3a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-3" />
+        </svg>
+      </button>
+      <button id="call-hangup-btn" class="call-control-btn hangup" type="button"
+              title="Завершить" aria-label="Завершить">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 2 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91" />
+          <line x1="23" y1="1" x2="1" y2="23" />
+        </svg>
+      </button>
+    </div>
   </div>
 
   <!-- ============================================================
@@ -1861,9 +1975,9 @@
 
   <!-- Twemoji: локальный скрипт, картинки — с форка. Обычный defer,
        чтобы window.twemoji был готов к первому рендеру. -->
-  <script src="vendor/twemoji.min.js?v=26.11.22.08" defer></script>
+  <script src="vendor/twemoji.min.js?v=26.11.28.03" defer></script>
 
   <!-- Точка входа приложения -->
-  <script type="module" src="app.js?v=26.11.22.08"></script>
+  <script type="module" src="app.js?v=26.11.28.03"></script>
 </body>
 </html>

@@ -635,6 +635,7 @@ textarea:-webkit-autofill {
   font-size: 16px;
 }
 .chat-header-info {
+  flex: 1;
   min-width: 0;
 }
 .chat-header-info h2 {
@@ -4415,4 +4416,335 @@ html {
     font-size: 16px !important;
   }
 }
+
+/* ============================================================
+ *  Звонки: кнопки в шапке, входящий вызов и окно разговора
+ * ============================================================ */
+
+.chat-header-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.chat-call-btn {
+  color: var(--text-muted);
+}
+.chat-call-btn:hover:not(:disabled) {
+  color: var(--accent-text);
+}
+.chat-call-btn:disabled {
+  opacity: 0.4;
+}
+
+/* Входящий звонок */
+.call-incoming-overlay {
+  z-index: 80;
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(3px);
+}
+.call-incoming-card {
+  width: min(340px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 26px 22px 22px;
+  text-align: center;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  box-shadow: var(--shadow);
+  animation: modal-in 0.18s ease;
+}
+.call-incoming-avatar {
+  width: 86px;
+  height: 86px;
+  margin-bottom: 4px;
+  font-size: 34px;
+  box-shadow: 0 0 0 0 rgba(255, 184, 77, 0.45);
+  animation: call-avatar-pulse 1.9s ease-out infinite;
+}
+.call-incoming-card h3 {
+  font-size: 19px;
+  font-weight: 600;
+}
+.call-incoming-type {
+  font-size: 13.5px;
+  color: var(--text-muted);
+}
+.call-incoming-actions {
+  display: flex;
+  justify-content: center;
+  gap: 22px;
+  margin-top: 10px;
+}
+.call-action-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  color: #fff;
+  transition: transform 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+}
+.call-action-btn:hover {
+  transform: scale(1.06);
+}
+.call-action-btn:active {
+  transform: scale(0.96);
+}
+.call-action-btn.accept {
+  background: var(--success);
+}
+.call-action-btn.accept:hover {
+  background: #8fd293;
+}
+.call-action-btn.decline {
+  background: var(--danger);
+}
+.call-action-btn.decline:hover {
+  background: #ff8585;
+}
+html[data-theme='light'] .call-action-btn {
+  color: #fff;
+}
+
+@keyframes call-avatar-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 184, 77, 0.42);
+  }
+  70% {
+    box-shadow: 0 0 0 18px rgba(255, 184, 77, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 184, 77, 0);
+  }
+}
+
+/* Окно активного звонка */
+.call-widget {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 55;
+  width: 330px;
+  max-width: calc(100vw - 24px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  animation: modal-in 0.18s ease;
+}
+.call-widget.minimized {
+  width: 250px;
+}
+.call-widget.minimized .call-stage,
+.call-widget.minimized .call-controls {
+  display: none;
+}
+.call-widget-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--bg-input);
+  border-bottom: 1px solid var(--border);
+  cursor: default;
+}
+.call-widget.minimized .call-widget-head {
+  border-bottom: none;
+  cursor: pointer;
+}
+.call-widget-head-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.call-widget-peer {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.call-widget-status {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.call-widget[data-status='connected'] .call-widget-status {
+  color: var(--success);
+}
+.call-widget[data-status='declined'] .call-widget-status,
+.call-widget[data-status='missed'] .call-widget-status {
+  color: var(--danger);
+}
+.call-widget-timer {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+.call-minimize-btn {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--text-muted);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.call-minimize-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.call-widget.minimized .call-minimize-btn svg {
+  transform: rotate(180deg);
+}
+
+.call-stage {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  background: #0c0c0c;
+}
+.call-stage:not(.mode-video) {
+  background:
+    radial-gradient(circle at 50% 42%, rgba(255, 184, 77, 0.16), transparent 62%),
+    #151515;
+}
+html[data-theme='light'] .call-stage:not(.mode-video) {
+  background:
+    radial-gradient(circle at 50% 42%, rgba(255, 184, 77, 0.22), transparent 62%),
+    #e9e6df;
+}
+.call-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: #000;
+}
+.call-stage:not(.mode-video) .call-remote-video {
+  display: none;
+}
+.call-remote-audio {
+  display: none;
+}
+.call-audio-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.call-stage.mode-video .call-audio-stage {
+  display: none;
+}
+.call-peer-avatar {
+  width: 98px;
+  height: 98px;
+  font-size: 38px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+}
+.call-local-avatar {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 46px;
+  height: 46px;
+  font-size: 17px;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
+}
+.call-local-video {
+  inset: auto 12px 12px auto;
+  width: 92px;
+  height: 69px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  object-fit: cover;
+  z-index: 2;
+}
+
+.call-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 12px;
+  background: var(--bg-elevated);
+}
+.call-control-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text);
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+.call-control-btn:hover {
+  background: var(--bg-hover);
+}
+.call-control-btn:active {
+  transform: scale(0.94);
+}
+.call-control-btn.is-off {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-muted);
+}
+.call-control-btn.is-danger {
+  background: rgba(255, 107, 107, 0.14);
+  border-color: rgba(255, 107, 107, 0.45);
+  color: var(--danger);
+}
+.call-control-btn.hangup {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+.call-control-btn.hangup:hover {
+  background: #ff8585;
+}
+.call-icon-off {
+  display: none;
+}
+.call-control-btn.is-off .call-icon-on {
+  display: none;
+}
+.call-control-btn.is-off .call-icon-off {
+  display: block;
+}
+
+@media (max-width: 768px) {
+  .call-widget {
+    right: 10px;
+    bottom: 10px;
+    width: min(330px, calc(100vw - 20px));
+  }
+  .call-widget.minimized {
+    width: min(250px, calc(100vw - 20px));
+  }
+  .call-incoming-card {
+    padding: 22px 18px 18px;
+  }
+}
+
 
