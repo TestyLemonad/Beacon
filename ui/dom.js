@@ -508,6 +508,7 @@ export const dom = {
   callLocalAvatar: $('call-local-avatar'),
   callMuteBtn: $('call-mute-btn'),
   callCameraBtn: $('call-camera-btn'),
+  callSpeakerBtn: $('call-speaker-btn'),
   callHangupBtn: $('call-hangup-btn'),
 
   // Экран требования инвайт-кода (новый аккаунт без приглашения)

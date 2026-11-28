@@ -5,12 +5,12 @@
  * services/calls.js и Realtime Database. Здесь только UI и медиапотоки:
  * окно входящего вызова, окно разговора, звуковые сигналы и управление.
  */
-import * as Calls from '../services/calls.js?v=26.11.28.03';
-import * as Chat from '../services/chat.js?v=26.11.28.03';
-import { dom } from './dom.js?v=26.11.28.03';
-import { applyProfileAvatar, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.11.28.03';
-import { state } from './state.js?v=26.11.28.03';
-import { toast } from './utils.js?v=26.11.28.03';
+import * as Calls from '../services/calls.js?v=26.11.28.13';
+import * as Chat from '../services/chat.js?v=26.11.28.13';
+import { dom } from './dom.js?v=26.11.28.13';
+import { applyProfileAvatar, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.11.28.13';
+import { state } from './state.js?v=26.11.28.13';
+import { toast } from './utils.js?v=26.11.28.13';
 
 /**
  * Состояние текущего звонка. Один звонок на вкладку: пока он активен,
@@ -39,6 +39,8 @@ const call = {
   muted: false,
   cameraOn: false,
   peerCameraOn: false,
+  speakerOn: true,
+  speakerSinkId: '',
   ending: false,
 };
 
@@ -71,11 +73,6 @@ function ensureAudioContext() {
   if (!audioContext) audioContext = new AudioCtor();
   if (audioContext.state === 'suspended') audioContext.resume().catch(() => {});
   return audioContext;
-}
-
-/** Разблокировать звук после первого касания страницы. */
-function unlockAudio() {
-  ensureAudioContext();
 }
 
 /** Мягкий тон: плавная атака и затухание, без щелчков. */
@@ -175,9 +172,21 @@ async function openLocalMedia(type) {
     throw new Error('Браузер не поддерживает звонки.');
   }
   const constraints = {
-    audio: true,
+    // Автоматическая регулировка громкости и шумоподавление заметно
+    // вытягивают тихий микрофон на ноутбуках и телефонах.
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+      channelCount: { ideal: 1 },
+    },
     video: type === Calls.CALL_TYPE_VIDEO
-      ? { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }
+      ? {
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+        frameRate: { ideal: 30 },
+        facingMode: 'user',
+      }
       : false,
   };
   try {
@@ -197,6 +206,106 @@ function stopStream(stream) {
       // уже остановлен
     }
   }
+}
+
+/** Умеет ли браузер направлять звук в выбранное устройство вывода. */
+function canSelectAudioOutput() {
+  return typeof HTMLMediaElement !== 'undefined'
+    && typeof HTMLMediaElement.prototype.setSinkId === 'function';
+}
+
+/** Телефон или планшет: там маршрут звука задаёт сам браузер. */
+function isMobileDevice() {
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod/i.test(ua)) return true;
+  // iPadOS представляется как Macintosh: выдаёт себя числом точек касания.
+  return /Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1;
+}
+
+/** Идёт ли сейчас картинка собеседника (камера включена и трек живой). */
+function remoteVideoLive() {
+  const track = call.remoteVideoTrack;
+  return Boolean(
+    call.peerCameraOn
+    && track
+    && !track.muted
+    && track.readyState !== 'ended',
+  );
+}
+
+/**
+ * Куда сейчас отдавать звук собеседника.
+ *
+ * Где есть setSinkId — всегда <video>, а динамик переключаем через sink.
+ * На мобильных без этого API работает старое правило браузеров: <video>
+ * играет в громкую связь, <audio> — в трубку или наушники. Поэтому в
+ * аудиозвонке переключаем сам элемент. Видео никогда не уводим в <audio>,
+ * иначе пропадёт картинка.
+ */
+function remoteMediaElement() {
+  if (canSelectAudioOutput() || !isMobileDevice()) return dom.callRemoteVideo;
+  if (call.speakerOn) return dom.callRemoteVideo;
+  if (remoteVideoLive() || !dom.callRemoteAudio) return dom.callRemoteVideo;
+  return dom.callRemoteAudio;
+}
+
+/**
+ * Отдать удалённый поток в нужный элемент и включить звук. Второй элемент
+ * обязательно освобождаем: иначе один и тот же звук играл бы дважды.
+ */
+function applyRemoteStream() {
+  const stream = call.remoteStream;
+  if (!stream) return;
+
+  // Пошло видео — звук всё равно вернётся в <video>, значит громкая связь
+  // снова включена; кнопка не должна показывать обратное.
+  if (!canSelectAudioOutput() && isMobileDevice() && !call.speakerOn && remoteVideoLive()) {
+    call.speakerOn = true;
+    renderSpeakerButton();
+  }
+
+  const target = remoteMediaElement();
+  if (!target) return;
+
+  for (const element of [dom.callRemoteVideo, dom.callRemoteAudio]) {
+    if (!element || element === target) continue;
+    if (element.srcObject) {
+      element.srcObject = null;
+      element.pause?.();
+    }
+  }
+
+  if (target.srcObject !== stream) target.srcObject = stream;
+  target.muted = false;
+  target.volume = 1;
+  const promise = target.play?.();
+  if (promise?.catch) promise.catch(() => {});
+}
+
+/** Стоит ли воспроизведение удалённого звука (браузер мог его заблокировать). */
+function remotePlaybackPaused() {
+  const target = remoteMediaElement();
+  if (!target || !target.srcObject) return false;
+  return target.paused;
+}
+
+/** Повторить запуск медиа после касания: этого требуют Safari и мобильный Chrome. */
+function resumeRemotePlayback() {
+  if (!call.active) return;
+  applyRemoteStream();
+  dom.callLocalVideo.muted = true;
+  dom.callLocalVideo.play?.().catch(() => {});
+}
+
+/** Показать локальный поток в маленьком окне и сразу запустить его. */
+function attachLocalPreview(stream) {
+  if (!dom.callLocalVideo) return;
+  dom.callLocalVideo.muted = true;
+  if (dom.callLocalVideo.srcObject !== (stream || null)) {
+    dom.callLocalVideo.srcObject = stream || null;
+  }
+  if (stream) dom.callLocalVideo.play?.().catch(() => {});
+  updateCallStage();
 }
 
 function clearRingTimeout() {
@@ -242,10 +351,10 @@ function stopDuration() {
 
 /** Показать/скрыть видео или аватары в зависимости от камер собеседников. */
 function updateCallStage() {
-  // Видео показываем, только когда камера собеседника включена и его поток
-  // уже пришёл: иначе на время соединения висел бы чёрный прямоугольник.
-  const videoMode = Boolean(call.peerCameraOn && call.remoteVideoTrack);
-  dom.callStage.classList.toggle('mode-video', videoMode);
+  // Видео показываем, только когда камера собеседника включена и его
+  // видеотрек уже реально пошёл: иначе на время соединения висел бы
+  // чёрный прямоугольник вместо аватарки.
+  dom.callStage.classList.toggle('mode-video', remoteVideoLive());
   dom.callLocalVideo.classList.toggle('hidden', !call.cameraOn);
   dom.callLocalAvatar.classList.toggle('hidden', call.cameraOn);
 }
@@ -265,6 +374,23 @@ function renderMuteButton() {
   dom.callMuteBtn.setAttribute('aria-label', label);
 }
 
+/**
+ * Кнопка громкой связи. На компьютере это выбор устройства вывода (setSinkId),
+ * на телефоне без такого API — переключение <video> ↔ <audio>, по которому
+ * браузер сам выбирает динамик или трубку.
+ */
+function renderSpeakerButton() {
+  const btn = dom.callSpeakerBtn;
+  if (!btn) return;
+  const supported = canSelectAudioOutput() || isMobileDevice();
+  btn.classList.toggle('hidden', !supported);
+  if (!supported) return;
+  btn.classList.toggle('is-off', !call.speakerOn);
+  const label = call.speakerOn ? 'Выключить громкую связь' : 'Включить громкую связь';
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+}
+
 /** Имя и аватарки собеседника и себя в окне разговора. */
 function renderCallInfo() {
   const peerProfile = Chat.getCachedUserProfile(call.peerUid);
@@ -272,9 +398,11 @@ function renderCallInfo() {
   dom.callWidgetPeer.textContent = peerName;
   applyProfileAvatar(dom.callPeerAvatar, peerProfile, call.peerUid);
   applyProfileAvatar(dom.callLocalAvatar, state.profile, state.user?.uid || 'me');
+  if (call.cameraOn && call.localStream) attachLocalPreview(call.localStream);
   updateCallStage();
   renderMuteButton();
   renderCameraButton();
+  renderSpeakerButton();
 }
 
 function showCallWidget() {
@@ -284,6 +412,10 @@ function showCallWidget() {
   dom.callMinimizeBtn.setAttribute('aria-label', 'Свернуть');
   setCallStatus(call.status || Calls.CALL_STATUS.RINGING);
   dom.callWidgetTimer.textContent = '00:00';
+  // Пока окно было скрыто, браузер мог не запустить видео и звук:
+  // повторяем play() уже после появления окна.
+  if (call.cameraOn && call.localStream) attachLocalPreview(call.localStream);
+  resumeRemotePlayback();
 }
 
 function resetCallUi() {
@@ -295,13 +427,19 @@ function resetCallUi() {
   dom.callWidgetPeer.textContent = '';
   dom.callStage.classList.remove('mode-video');
   dom.callRemoteVideo.srcObject = null;
-  dom.callRemoteAudio.srcObject = null;
+  dom.callRemoteVideo.muted = true;
+  dom.callRemoteVideo.pause?.();
+  if (dom.callRemoteAudio) {
+    dom.callRemoteAudio.srcObject = null;
+    dom.callRemoteAudio.pause?.();
+  }
   dom.callLocalVideo.srcObject = null;
   dom.callLocalVideo.classList.add('hidden');
   dom.callLocalAvatar.classList.remove('hidden');
   dom.callMuteBtn.classList.remove('is-off');
   dom.callMuteBtn.classList.remove('is-danger');
   dom.callCameraBtn.classList.add('is-off');
+  dom.callSpeakerBtn?.classList.add('hidden');
   dom.callMinimizeBtn.title = 'Свернуть';
   dom.callMinimizeBtn.setAttribute('aria-label', 'Свернуть');
 }
@@ -329,12 +467,31 @@ function resetCallObject() {
   call.muted = false;
   call.cameraOn = false;
   call.peerCameraOn = false;
+  call.speakerOn = true;
+  call.speakerSinkId = '';
   call.ending = false;
 }
 
 /* ============================================================
  *  WebRTC
  * ============================================================ */
+
+/**
+ * Следить за удалённым видеотреком: он «немеет», когда собеседник выключает
+ * камеру, и оживает, когда включает. По этим событиям перерисовываем сцену.
+ */
+function watchRemoteVideoTrack(track) {
+  if (!track) return;
+  call.remoteVideoTrack = track;
+  const refresh = () => {
+    if (!call.active) return;
+    applyRemoteStream();
+    updateCallStage();
+  };
+  track.onunmute = refresh;
+  track.onmute = refresh;
+  track.onended = refresh;
+}
 
 function createPeerConnection() {
   if (typeof window.RTCPeerConnection !== 'function') {
@@ -350,13 +507,24 @@ function createPeerConnection() {
   };
 
   pc.ontrack = (event) => {
-    const stream = event.streams[0] || new MediaStream([event.track]);
+    // Всегда донашиваем треки в один и тот же MediaStream: если пересоздать
+    // поток, браузер заново стартует воспроизведение и на секунду пропадает
+    // и звук, и картинка.
+    const stream = call.remoteStream || event.streams[0] || new MediaStream();
+    const incoming = event.streams[0];
+    if (incoming && incoming !== stream) {
+      for (const track of incoming.getTracks()) {
+        if (!stream.getTracks().some((item) => item.id === track.id)) stream.addTrack(track);
+      }
+    }
+    if (!stream.getTracks().some((track) => track.id === event.track.id)) {
+      stream.addTrack(event.track);
+    }
     call.remoteStream = stream;
-    call.remoteVideoTrack = event.track.kind === 'video' ? event.track : call.remoteVideoTrack;
-    dom.callRemoteVideo.srcObject = stream;
-    dom.callRemoteAudio.srcObject = stream;
-    dom.callRemoteVideo.play?.().catch(() => {});
-    dom.callRemoteAudio.play?.().catch(() => {});
+
+    if (event.track.kind === 'video') watchRemoteVideoTrack(event.track);
+
+    applyRemoteStream();
     updateCallStage();
   };
 
@@ -366,6 +534,7 @@ function createPeerConnection() {
       stopRingback();
       setCallStatus('connected');
       startDuration();
+      syncRemoteTracks();
     } else if (pc.connectionState === 'failed') {
       endCall('Не удалось установить соединение', Calls.CALL_STATUS.ENDED, true);
     }
@@ -410,6 +579,30 @@ function flushPendingCandidates() {
   }
 }
 
+/**
+ * Подхватить треки, которые могли появиться после первого ontrack:
+ * replaceTrack не всегда вызывает ontrack повторно.
+ */
+function syncRemoteTracks() {
+  if (!call.pc || !call.active) return;
+  const stream = call.remoteStream || new MediaStream();
+  let hasVideo = false;
+
+  for (const receiver of call.pc.getReceivers()) {
+    const track = receiver.track;
+    if (!track) continue;
+    if (!stream.getTracks().some((item) => item.id === track.id)) stream.addTrack(track);
+    if (track.kind === 'video') {
+      watchRemoteVideoTrack(track);
+      hasVideo = true;
+    }
+  }
+
+  call.remoteStream = stream;
+  if (hasVideo || stream.getAudioTracks().length) applyRemoteStream();
+  updateCallStage();
+}
+
 /** Применить SDP Answer звонящего. */
 async function applyAnswer(data) {
   if (!call.pc || call.role !== 'caller' || !data?.answer?.sdp) return;
@@ -432,6 +625,7 @@ function handleCallData(data) {
   const peerCameraOn = data.camera?.[call.peerUid] === true;
   if (peerCameraOn !== call.peerCameraOn) {
     call.peerCameraOn = peerCameraOn;
+    if (peerCameraOn) syncRemoteTracks();
     updateCallStage();
   }
 
@@ -473,7 +667,11 @@ function closePeerConnection() {
   call.remoteStream = null;
   call.remoteVideoTrack = null;
   dom.callRemoteVideo.srcObject = null;
-  dom.callRemoteAudio.srcObject = null;
+  dom.callRemoteVideo.pause?.();
+  if (dom.callRemoteAudio) {
+    dom.callRemoteAudio.srcObject = null;
+    dom.callRemoteAudio.pause?.();
+  }
   dom.callLocalVideo.srcObject = null;
 }
 
@@ -594,6 +792,7 @@ async function startCall(type) {
   call.localStream = stream;
   call.cameraOn = call.type === Calls.CALL_TYPE_VIDEO;
   call.muted = false;
+  attachLocalPreview(call.cameraOn ? stream : null);
 
   try {
     call.pc = createPeerConnection();
@@ -605,6 +804,9 @@ async function startCall(type) {
 
     await Calls.createCall({ callId, callerUid: uid, calleeUid: peerUid, type: call.type });
     await Calls.writeOffer(callId, call.pc.localDescription, uid);
+    // Без этой отметки собеседник не узнает, что камера включена,
+    // и не покажет видео.
+    Calls.setCameraState(callId, uid, call.cameraOn).catch(() => {});
 
     addCallSubscription(Calls.subscribeToCall(callId, handleCallData));
     addCallSubscription(Calls.setupCallDisconnect({ callId, calleeUid: peerUid }));
@@ -612,6 +814,7 @@ async function startCall(type) {
     showCallWidget();
     setCallStatus(Calls.CALL_STATUS.RINGING);
     renderCallInfo();
+    prepareAudioOutput().catch(() => {});
     hydrateUsers([peerUid]).then(() => {
       if (call.active && call.callId === callId) renderCallInfo();
     }).catch(() => {});
@@ -825,6 +1028,7 @@ async function acceptIncoming() {
   call.cameraOn = info.type === Calls.CALL_TYPE_VIDEO;
   call.muted = false;
   call.peerCameraOn = data.camera?.[info.callerUid] === true;
+  attachLocalPreview(call.cameraOn ? stream : null);
   updateCallButtons();
 
   try {
@@ -849,6 +1053,7 @@ async function acceptIncoming() {
     showCallWidget();
     setCallStatus('connecting');
     renderCallInfo();
+    prepareAudioOutput().catch(() => {});
     hydrateUsers([info.callerUid]).then(() => {
       if (call.active && call.callId === info.callId) renderCallInfo();
     }).catch(() => {});
@@ -893,11 +1098,8 @@ async function toggleCamera() {
       call.localStream.removeTrack(track);
     }
     call.cameraOn = false;
-    dom.callLocalVideo.srcObject = null;
-    dom.callLocalVideo.classList.add('hidden');
-    dom.callLocalAvatar.classList.remove('hidden');
+    attachLocalPreview(null);
     renderCameraButton();
-    updateCallStage();
     Calls.setCameraState(call.callId, state.user?.uid, false).catch(() => {});
     return;
   }
@@ -916,16 +1118,120 @@ async function toggleCamera() {
     if (!call.localStream) call.localStream = new MediaStream();
     call.localStream.addTrack(track);
     call.cameraOn = true;
-    dom.callLocalVideo.srcObject = call.localStream;
-    dom.callLocalVideo.classList.remove('hidden');
-    dom.callLocalAvatar.classList.add('hidden');
+    attachLocalPreview(call.localStream);
     renderCameraButton();
-    updateCallStage();
     Calls.setCameraState(call.callId, state.user?.uid, true).catch(() => {});
   } catch (error) {
     console.error('Не удалось включить камеру:', error);
     toast(mediaErrorMessage(error), 'error');
   }
+}
+
+/* ============================================================
+ *  Громкая связь / выбор выхода звука
+ * ============================================================ */
+
+/** Все доступные выходы звука. */
+async function listAudioOutputs() {
+  if (!navigator.mediaDevices?.enumerateDevices) return [];
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices.filter((device) => device.kind === 'audiooutput' && device.deviceId);
+  } catch (error) {
+    return [];
+  }
+}
+
+/** Направить звук собеседника в выбранное устройство. */
+async function applyAudioSink(deviceId) {
+  const media = dom.callRemoteVideo;
+  if (media && typeof media.setSinkId === 'function') {
+    try {
+      await media.setSinkId(deviceId || '');
+    } catch (error) {
+      console.warn('Не удалось переключить выход звука:', error);
+    }
+  }
+  applyRemoteStream();
+}
+
+/**
+ * При старте звонка уводим звук в динамик, если браузер отдаёт список
+ * устройств: на телефоне по умолчанию он может уходить в трубку.
+ */
+async function prepareAudioOutput() {
+  call.speakerOn = true;
+  if (canSelectAudioOutput()) {
+    const outputs = await listAudioOutputs();
+    const speaker = outputs.find((device) => /speaker|loud|динамик|громк/i.test(device.label || ''));
+    call.speakerSinkId = speaker?.deviceId || '';
+    if (call.speakerSinkId) await applyAudioSink(call.speakerSinkId);
+  }
+  renderSpeakerButton();
+}
+
+/** Переключить громкую связь: динамик ↔ трубка/наушники. */
+async function toggleSpeaker() {
+  if (!call.active) return;
+
+  if (!canSelectAudioOutput()) {
+    if (!isMobileDevice()) {
+      toast('Переключение звука недоступно на этом устройстве', 'error');
+      return;
+    }
+    if (remoteVideoLive()) {
+      toast('В видеозвонке звук идёт в динамик');
+      return;
+    }
+    // Без setSinkId меняем элемент: <video> играет в динамик,
+    // <audio> — в трубку или наушники. Так работает мобильный браузер.
+    call.speakerOn = !call.speakerOn;
+    applyRemoteStream();
+    renderSpeakerButton();
+    toast(call.speakerOn ? 'Громкая связь включена' : 'Громкая связь выключена');
+    return;
+  }
+
+  const outputs = await listAudioOutputs();
+
+  if (call.speakerOn) {
+    const earpiece = outputs.find(
+      (device) => /earpiece|receiver|headset|телефон|трубк|наушник/i.test(device.label || ''),
+    );
+    if (earpiece) {
+      await applyAudioSink(earpiece.deviceId);
+      call.speakerOn = false;
+      renderSpeakerButton();
+      toast('Громкая связь выключена');
+      return;
+    }
+    // Отдельного устройства не видно — даём выбрать выход вручную.
+    if (navigator.mediaDevices?.selectAudioOutput) {
+      try {
+        const chosen = await navigator.mediaDevices.selectAudioOutput();
+        await applyAudioSink(chosen.deviceId);
+        call.speakerOn = false;
+        renderSpeakerButton();
+        toast('Громкая связь выключена');
+      } catch (error) {
+        // пользователь закрыл выбор устройства
+      }
+      return;
+    }
+    // Выбирать не из чего: возвращаем звук в системный динамик.
+    await applyAudioSink('');
+    call.speakerOn = true;
+    renderSpeakerButton();
+    return;
+  }
+
+  const speaker = outputs.find(
+    (device) => /speaker|loud|динамик|громк/i.test(device.label || ''),
+  );
+  await applyAudioSink(speaker?.deviceId || call.speakerSinkId || '');
+  call.speakerOn = true;
+  renderSpeakerButton();
+  toast('Громкая связь включена');
 }
 
 function toggleMinimize() {
@@ -983,6 +1289,7 @@ export function initCalls() {
   dom.callHangupBtn.addEventListener('click', () => endCall('Звонок завершён', Calls.CALL_STATUS.ENDED, true));
   dom.callMuteBtn.addEventListener('click', toggleMute);
   dom.callCameraBtn.addEventListener('click', toggleCamera);
+  dom.callSpeakerBtn?.addEventListener('click', toggleSpeaker);
   dom.callMinimizeBtn.addEventListener('click', toggleMinimize);
 
   // Клик по свёрнутому окну разворачивает его.
@@ -992,7 +1299,12 @@ export function initCalls() {
   });
 
   // Браузеры не дают запускать звук до первого действия пользователя.
-  document.addEventListener('pointerdown', unlockAudio, { once: true, capture: true });
+  // Слушаем постоянно: на iOS одного первого касания мало, если поток
+  // пришёл позже, — тогда звук надо запускать уже во время звонка.
+  document.addEventListener('pointerdown', () => {
+    ensureAudioContext();
+    if (call.active && remotePlaybackPaused()) resumeRemotePlayback();
+  }, { capture: true });
 
   resetCallUi();
   updateCallButtons();

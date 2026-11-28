@@ -21,46 +21,46 @@
   <!-- Запрещаем эвристическое кеширование, чтобы браузер всегда брал свежие модули -->
   <meta http-equiv="Cache-Control" content="no-cache" />
 
-  <link rel="stylesheet" href="styles.css?v=26.11.28.03" />
+  <link rel="stylesheet" href="styles.css?v=26.11.28.13" />
 
   <!-- Модули грузим параллельно, а не водопадом «app.js → сервисы → SDK».
        Без этого браузер узнаёт о зависимостях только после разбора app.js. -->
-  <link rel="modulepreload" href="app.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="services/auth.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="services/chat.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="services/sessions.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="services/invites.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="emoji.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="color-picker.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="firebase-config.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="app.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="services/auth.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="services/chat.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="services/sessions.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="services/invites.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="emoji.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="color-picker.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="firebase-config.js?v=26.11.28.13" />
   <!-- Экраны интерфейса: раньше жили в app.js, теперь отдельные модули -->
-  <link rel="modulepreload" href="ui/dom.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/state.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/utils.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/access.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/admin-target.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/admin-usernames.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/auth-screen.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/avatar-editor.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/chat-list.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/chat-list-menu.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/chat-menu.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/chat-settings.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/chat-view.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/composer.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/extras.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/hotkeys.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/message-menu.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/messages.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/new-chat.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/notifications.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/prefs.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/profile-modal.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/profile-view.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/router.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/search.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/status-admin.js?v=26.11.28.03" />
-  <link rel="modulepreload" href="ui/subscriptions.js?v=26.11.28.03" />
+  <link rel="modulepreload" href="ui/dom.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/state.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/utils.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/access.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/admin-target.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/admin-usernames.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/auth-screen.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/avatar-editor.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/chat-list.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/chat-list-menu.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/chat-menu.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/chat-settings.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/chat-view.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/composer.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/extras.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/hotkeys.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/message-menu.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/messages.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/new-chat.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/notifications.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/prefs.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/profile-modal.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/profile-view.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/router.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/search.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/status-admin.js?v=26.11.28.13" />
+  <link rel="modulepreload" href="ui/subscriptions.js?v=26.11.28.13" />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js" crossorigin />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js" crossorigin />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js" crossorigin />
@@ -621,14 +621,18 @@
     </div>
 
     <div id="call-stage" class="call-stage">
-      <video id="call-remote-video" class="call-video call-remote-video" autoplay playsinline muted></video>
-      <audio id="call-remote-audio" class="call-remote-audio" autoplay></audio>
+      <video id="call-remote-video" class="call-video call-remote-video" autoplay playsinline></video>
       <div class="call-audio-stage">
         <div id="call-peer-avatar" class="avatar call-peer-avatar"></div>
         <div id="call-local-avatar" class="avatar call-local-avatar"></div>
       </div>
       <video id="call-local-video" class="call-video call-local-video hidden" autoplay playsinline muted></video>
     </div>
+    <!-- Запасной канал звука для мобильных без setSinkId: <audio> уводит
+         звук в трубку, <video> — в динамик. Вне .call-stage, чтобы играть
+         и в свёрнутом окне. controls нужен, иначе браузер ставит
+         display: none и элемент молчит. -->
+    <audio id="call-remote-audio" class="call-remote-audio" autoplay controls></audio>
 
     <div class="call-controls">
       <button id="call-mute-btn" class="call-control-btn" type="button"
@@ -660,6 +664,21 @@
              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <line x1="1" y1="1" x2="23" y2="23" />
           <path d="M21 7l-4 3M16 5H3a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-3" />
+        </svg>
+      </button>
+      <button id="call-speaker-btn" class="call-control-btn hidden" type="button"
+              title="Громкая связь" aria-label="Громкая связь">
+        <svg class="call-icon-on" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M11 5 6 9H2v6h4l5 4V5z" />
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+        </svg>
+        <svg class="call-icon-off" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M11 5 6 9H2v6h4l5 4V5z" />
+          <line x1="22" y1="9" x2="16" y2="15" />
+          <line x1="16" y1="9" x2="22" y2="15" />
         </svg>
       </button>
       <button id="call-hangup-btn" class="call-control-btn hangup" type="button"
@@ -1975,9 +1994,9 @@
 
   <!-- Twemoji: локальный скрипт, картинки — с форка. Обычный defer,
        чтобы window.twemoji был готов к первому рендеру. -->
-  <script src="vendor/twemoji.min.js?v=26.11.28.03" defer></script>
+  <script src="vendor/twemoji.min.js?v=26.11.28.13" defer></script>
 
   <!-- Точка входа приложения -->
-  <script type="module" src="app.js?v=26.11.28.03"></script>
+  <script type="module" src="app.js?v=26.11.28.13"></script>
 </body>
 </html>

@@ -1,18 +1,18 @@
-import * as Chat from '../services/chat.js?v=26.11.28.03';
-import * as ColorPicker from '../color-picker.js?v=26.11.28.03';
-import * as Emoji from '../emoji.js?v=26.11.28.03';
-import { ALIAS_SKIP_REASONS } from './admin-usernames.js?v=26.11.28.03';
-import { normalizeHex } from './avatar-editor.js?v=26.11.28.03';
-import { renderChatList } from './chat-list.js?v=26.11.28.03';
-import { renderChatMenu } from './chat-menu.js?v=26.11.28.03';
-import { renderMainPanel } from './chat-view.js?v=26.11.28.03';
-import { dom } from './dom.js?v=26.11.28.03';
-import { renderProfileAdminRow, renderProfileAliases } from './profile-modal.js?v=26.11.28.03';
-import { adminRightsOn, aliasesForTarget, applyAvatar, applyChatAvatar, applyProfileAvatar, buildStatusBadge, chatStatusFor, getChatTitle, getProfileName, readableStatusTextColor, userStatusFor } from './profile-view.js?v=26.11.28.03';
-import { renderSearchResults } from './search.js?v=26.11.28.03';
-import { state } from './state.js?v=26.11.28.03';
-import { clearStatusOfTarget, statusWriteError, writeStatusToTarget } from './status-admin.js?v=26.11.28.03';
-import { createEl, toast } from './utils.js?v=26.11.28.03';
+import * as Chat from '../services/chat.js?v=26.11.28.13';
+import * as ColorPicker from '../color-picker.js?v=26.11.28.13';
+import * as Emoji from '../emoji.js?v=26.11.28.13';
+import { ALIAS_SKIP_REASONS } from './admin-usernames.js?v=26.11.28.13';
+import { normalizeHex } from './avatar-editor.js?v=26.11.28.13';
+import { renderChatList } from './chat-list.js?v=26.11.28.13';
+import { renderChatMenu } from './chat-menu.js?v=26.11.28.13';
+import { renderMainPanel } from './chat-view.js?v=26.11.28.13';
+import { dom } from './dom.js?v=26.11.28.13';
+import { renderProfileAdminRow, renderProfileAliases } from './profile-modal.js?v=26.11.28.13';
+import { adminRightsOn, aliasesForTarget, applyAvatar, applyChatAvatar, applyProfileAvatar, buildStatusBadge, chatStatusFor, getChatTitle, getProfileName, readableStatusTextColor, userStatusFor } from './profile-view.js?v=26.11.28.13';
+import { renderSearchResults } from './search.js?v=26.11.28.13';
+import { state } from './state.js?v=26.11.28.13';
+import { clearStatusOfTarget, statusWriteError, writeStatusToTarget } from './status-admin.js?v=26.11.28.13';
+import { createEl, toast } from './utils.js?v=26.11.28.13';
 
 /**
  * Карточка цели для супер-админа: юзернеймы, резерв, статус, удаление

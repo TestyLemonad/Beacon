@@ -4544,7 +4544,20 @@ html[data-theme='light'] .call-action-btn {
 .call-widget.minimized {
   width: 250px;
 }
-.call-widget.minimized .call-stage,
+/*
+ * Не display: none: в stage лежит удалённое видео, через которое идёт
+ * звук. Скрываем его визуально, но оставляем в дереве рендера.
+ */
+.call-widget.minimized .call-stage {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
 .call-widget.minimized .call-controls {
   display: none;
 }
@@ -4636,11 +4649,31 @@ html[data-theme='light'] .call-stage:not(.mode-video) {
   object-fit: cover;
   background: #000;
 }
+/*
+ * В аудиозвонке видео собеседника не показываем, но и display: none
+ * ставить нельзя: через этот же элемент идёт звук, а Safari и часть
+ * мобильных браузеров не проигрывают скрытый медиаэлемент.
+ */
 .call-stage:not(.mode-video) .call-remote-video {
-  display: none;
+  inset: auto auto 0 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
 }
+/* Скрывать звук через display: none нельзя: часть браузеров тогда
+   просто не проигрывает элемент. У <audio> без controls в Chromium
+   своё display: none !important, поэтому элемент помечен controls,
+   а здесь он сжат до пикселя и прозрачен. */
 .call-remote-audio {
-  display: none;
+  display: block;
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
 }
 .call-audio-stage {
   position: absolute;
@@ -4741,6 +4774,14 @@ html[data-theme='light'] .call-stage:not(.mode-video) {
   }
   .call-widget.minimized {
     width: min(250px, calc(100vw - 20px));
+  }
+  .call-controls {
+    gap: 10px;
+    padding: 10px;
+  }
+  .call-control-btn {
+    width: 44px;
+    height: 44px;
   }
   .call-incoming-card {
     padding: 22px 18px 18px;
