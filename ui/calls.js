@@ -5,12 +5,12 @@
  * services/calls.js и Realtime Database. Здесь только UI и медиапотоки:
  * окно входящего вызова, окно разговора, звуковые сигналы и управление.
  */
-import * as Calls from '../services/calls.js?v=26.11.28.13';
-import * as Chat from '../services/chat.js?v=26.11.28.13';
-import { dom } from './dom.js?v=26.11.28.13';
-import { applyProfileAvatar, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.11.28.13';
-import { state } from './state.js?v=26.11.28.13';
-import { toast } from './utils.js?v=26.11.28.13';
+import * as Calls from '../services/calls.js?v=26.11.29.13';
+import * as Chat from '../services/chat.js?v=26.11.29.13';
+import { dom } from './dom.js?v=26.11.29.13';
+import { applyProfileAvatar, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.11.29.13';
+import { state } from './state.js?v=26.11.29.13';
+import { toast } from './utils.js?v=26.11.29.13';
 
 /**
  * Состояние текущего звонка. Один звонок на вкладку: пока он активен,
@@ -42,7 +42,22 @@ const call = {
   speakerOn: true,
   speakerSinkId: '',
   ending: false,
+  connectTimeout: null,
+  disconnectedTimer: null,
+  iceRestartAttempts: 0,
+  peerRestartWaited: false,
+  appliedOfferSdp: '',
+  candidateTypes: {},
+  turnFailed: false,
+  signalingReady: false,
+  outgoingCandidates: [],
 };
+
+/** Сколько ждём установки соединения после ответа, прежде чем сдаться. */
+const CALL_CONNECT_TIMEOUT = 30;
+
+/** Сколько ждём восстановления после краткого обрыва ICE. */
+const CALL_DISCONNECT_GRACE = 8;
 
 /** Входящий звонок, который ещё не принят. */
 let incoming = null;
@@ -313,6 +328,14 @@ function clearRingTimeout() {
   call.ringTimeout = null;
 }
 
+/** Снять сторожевые таймеры соединения. */
+function clearConnectTimers() {
+  if (call.connectTimeout) window.clearTimeout(call.connectTimeout);
+  call.connectTimeout = null;
+  if (call.disconnectedTimer) window.clearTimeout(call.disconnectedTimer);
+  call.disconnectedTimer = null;
+}
+
 function clearCallSubscriptions() {
   for (const unsubscribe of call.unsubscribers) {
     try {
@@ -470,6 +493,14 @@ function resetCallObject() {
   call.speakerOn = true;
   call.speakerSinkId = '';
   call.ending = false;
+  call.iceRestartAttempts = 0;
+  call.peerRestartWaited = false;
+  call.appliedOfferSdp = '';
+  call.candidateTypes = {};
+  call.turnFailed = false;
+  call.signalingReady = false;
+  call.outgoingCandidates = [];
+  clearConnectTimers();
 }
 
 /* ============================================================
@@ -493,17 +524,138 @@ function watchRemoteVideoTrack(track) {
   track.onended = refresh;
 }
 
+/** Есть ли в конфигурации TURN-релей: без него между разными сетями не соединиться. */
+function hasTurnServer() {
+  return Calls.ICE_SERVERS.some((server) => [].concat(server.urls).some((url) => String(url).startsWith('turn')));
+}
+
+/** Сводка собранных кандидатов: сразу видно, есть ли релейный путь. */
+function iceCandidateSummary() {
+  const parts = Object.entries(call.candidateTypes).map(([type, count]) => `${type}:${count}`);
+  return parts.length ? parts.join(', ') : 'нет';
+}
+
+/** Текст ошибки соединения, понятный без консоли. */
+function connectionFailureText() {
+  if (call.turnFailed) return 'Не удалось соединиться: TURN-сервер отклонил доступ';
+  if (!hasTurnServer()) return 'Не удалось соединиться: нужен TURN-сервер для разных сетей';
+  return 'Не удалось соединиться';
+}
+
+/**
+ * Соединение установилось: убираем гудки, запускаем таймер и подхватываем
+ * треки, которые могли прийти раньше ontrack.
+ */
+function markConnected() {
+  clearConnectTimers();
+  stopRingback();
+  setCallStatus('connected');
+  startDuration();
+  syncRemoteTracks();
+}
+
+/** Страховка от зависания: соединение не встало за отведённое время. */
+function startConnectWatchdog() {
+  if (call.connectTimeout) window.clearTimeout(call.connectTimeout);
+  call.connectTimeout = window.setTimeout(() => {
+    call.connectTimeout = null;
+    if (!call.active || call.ending) return;
+    if (call.pc?.connectionState === 'connected' || call.pc?.iceConnectionState === 'connected') return;
+    handleConnectionFailed();
+  }, CALL_CONNECT_TIMEOUT * 1000);
+}
+
+/**
+ * Перезапуск ICE: сеть могла смениться (Wi-Fi → мобильный, сон ноутбука),
+ * и старые кандидаты больше не работают. Пересогласование делает звонящий.
+ */
+async function restartIce() {
+  if (!call.pc || !call.active || call.role !== 'caller') return false;
+  call.iceRestartAttempts += 1;
+  try {
+    const offer = await call.pc.createOffer({ iceRestart: true });
+    await call.pc.setLocalDescription(offer);
+    await Calls.writeOffer(call.callId, call.pc.localDescription, state.user.uid);
+    setCallStatus('connecting');
+    startConnectWatchdog();
+    return true;
+  } catch (error) {
+    console.warn('Не удалось перезапустить ICE:', error);
+    return false;
+  }
+}
+
+/** ICE порвался: даём шанс восстановиться, потом пробуем перезапуск. */
+function scheduleDisconnectCheck() {
+  if (call.disconnectedTimer) return;
+  call.disconnectedTimer = window.setTimeout(() => {
+    call.disconnectedTimer = null;
+    if (!call.active || call.ending || !call.pc) return;
+    const ice = call.pc.iceConnectionState;
+    if (ice === 'connected' || ice === 'completed') return;
+    handleConnectionFailed();
+  }, CALL_DISCONNECT_GRACE * 1000);
+}
+
+/** Соединение не встало или развалилось: одна попытка перезапуска, затем конец. */
+function handleConnectionFailed() {
+  if (!call.active || call.ending) return;
+  if (call.role === 'caller' && call.iceRestartAttempts < 1) {
+    restartIce().then((restarted) => {
+      if (!restarted && call.active && !call.ending) {
+        endCall(connectionFailureText(), Calls.CALL_STATUS.ENDED, true);
+      }
+    });
+    return;
+  }
+  // Принимающий сам ICE не перезапускает: даём звонящему время заметить
+  // обрыв и прислать новый offer, иначе разговор оборвётся у обоих сразу.
+  if (call.role === 'callee' && !call.peerRestartWaited) {
+    call.peerRestartWaited = true;
+    window.setTimeout(() => {
+      if (!call.active || call.ending) return;
+      const ice = call.pc?.iceConnectionState;
+      if (ice === 'connected' || ice === 'completed') return;
+      endCall(connectionFailureText(), Calls.CALL_STATUS.ENDED, true);
+    }, CALL_DISCONNECT_GRACE * 1000);
+    return;
+  }
+  endCall(connectionFailureText(), Calls.CALL_STATUS.ENDED, true);
+}
+
 function createPeerConnection() {
   if (typeof window.RTCPeerConnection !== 'function') {
     throw new Error('Браузер не поддерживает звонки.');
   }
-  const pc = new RTCPeerConnection({ iceServers: Calls.ICE_SERVERS });
+  call.candidateTypes = {};
+  call.turnFailed = false;
+
+  const pc = new RTCPeerConnection({
+    iceServers: Calls.ICE_SERVERS,
+    // Один транспорт на всё: соединение устанавливается быстрее, меньше
+    // шансов на «зависание» с лишними портами.
+    bundlePolicy: 'max-bundle',
+    rtcpMuxPolicy: 'require',
+  });
 
   pc.onicecandidate = (event) => {
-    if (!event.candidate || !call.callId || !call.active) return;
+    if (!event.candidate) {
+      console.info('Звонок: ICE собраны —', iceCandidateSummary());
+      return;
+    }
+    const type = event.candidate.type || 'unknown';
+    call.candidateTypes[type] = (call.candidateTypes[type] || 0) + 1;
+    if (!call.active) return;
     const side = call.role === 'caller' ? 'callerCandidates' : 'calleeCandidates';
-    Calls.sendCandidate(call.callId, side, event.candidate)
-      .catch((error) => console.warn('Не удалось отправить ICE-кандидат:', error));
+    sendLocalCandidate(side, event.candidate);
+  };
+
+  // Ошибки TURN (неверные данные доступа, недоступный сервер) видны только
+  // здесь — без этого звонок просто «не соединяется».
+  pc.onicecandidateerror = (event) => {
+    if (!event.url) return;
+    console.warn('Звонок: кандидат недоступен', event.url, event.errorCode, event.errorText);
+    if (event.errorCode === 401 || event.errorCode === 403) call.turnFailed = true;
   };
 
   pc.ontrack = (event) => {
@@ -528,15 +680,24 @@ function createPeerConnection() {
     updateCallStage();
   };
 
+  pc.oniceconnectionstatechange = () => {
+    if (pc !== call.pc || !call.active) return;
+    const ice = pc.iceConnectionState;
+    if (ice === 'connected' || ice === 'completed') {
+      markConnected();
+    } else if (ice === 'failed') {
+      handleConnectionFailed();
+    } else if (ice === 'disconnected') {
+      scheduleDisconnectCheck();
+    }
+  };
+
   pc.onconnectionstatechange = () => {
     if (pc !== call.pc || !call.active) return;
     if (pc.connectionState === 'connected') {
-      stopRingback();
-      setCallStatus('connected');
-      startDuration();
-      syncRemoteTracks();
+      markConnected();
     } else if (pc.connectionState === 'failed') {
-      endCall('Не удалось установить соединение', Calls.CALL_STATUS.ENDED, true);
+      handleConnectionFailed();
     }
   };
 
@@ -554,6 +715,31 @@ function attachLocalTracks(pc, stream) {
     call.videoSender = transceiver.sender;
   } else {
     call.videoSender = pc.getSenders().find((sender) => sender.track?.kind === 'video') || null;
+  }
+}
+
+/**
+ * Отправить свой ICE-кандидат. Пока ветка звонка ещё не создана (или в неё
+ * нельзя писать), кандидаты копятся в очереди: иначе они терялись бы, и
+ * соединение собиралось бы медленнее или не собиралось вовсе.
+ */
+function sendLocalCandidate(side, candidate) {
+  if (!call.callId) return;
+  if (!call.signalingReady) {
+    call.outgoingCandidates.push({ side, candidate });
+    return;
+  }
+  Calls.sendCandidate(call.callId, side, candidate)
+    .catch((error) => console.warn('Не удалось отправить ICE-кандидат:', error));
+}
+
+/** Отправить накопленные кандидаты, когда ветка звонка уже готова. */
+function flushOutgoingCandidates() {
+  if (!call.signalingReady || !call.callId) return;
+  const pending = call.outgoingCandidates.splice(0);
+  for (const { side, candidate } of pending) {
+    Calls.sendCandidate(call.callId, side, candidate)
+      .catch((error) => console.warn('Не удалось отправить ICE-кандидат:', error));
   }
 }
 
@@ -614,6 +800,24 @@ async function applyAnswer(data) {
   if (call.status === Calls.CALL_STATUS.RINGING) setCallStatus('connecting');
 }
 
+/**
+ * Новый offer от звонящего — это пересогласование после перезапуска ICE.
+ * Первый offer приходит ещё до принятия звонка, поэтому сравниваем с тем,
+ * что уже применён.
+ */
+async function applyRenegotiation(data) {
+  if (!call.pc || call.role !== 'callee' || !data?.offer?.sdp) return;
+  if (data.offer.sdp === call.appliedOfferSdp) return;
+  call.appliedOfferSdp = data.offer.sdp;
+  await call.pc.setRemoteDescription({ type: 'offer', sdp: data.offer.sdp });
+  call.remoteDescriptionSet = true;
+  flushPendingCandidates();
+  const answer = await call.pc.createAnswer();
+  await call.pc.setLocalDescription(answer);
+  await Calls.writeAnswer(call.callId, call.pc.localDescription, state.user.uid);
+  setCallStatus('connecting');
+}
+
 /** Следить за звонком: статус, ответ, камеры и завершение. */
 function handleCallData(data) {
   if (!call.active || call.ending) return;
@@ -636,11 +840,21 @@ function handleCallData(data) {
     });
   }
 
+  // Пересогласование на стороне принимающего: звонящий перезапустил ICE.
+  if (call.role === 'callee' && data.offer) {
+    applyRenegotiation(data).catch((error) => {
+      console.warn('Не удалось применить новый SDP Offer:', error);
+    });
+  }
+
   if (data.status === Calls.CALL_STATUS.ACCEPTED) {
-    if (call.status === Calls.CALL_STATUS.RINGING) {
-      clearRingTimeout();
-      stopRingback();
+    // Статус accepted приходит отдельным обновлением и может опередить ответ
+    // или отставать от него — сторож соединения ставим ровно один раз.
+    clearRingTimeout();
+    stopRingback();
+    if (call.status !== 'connected') {
       setCallStatus('connecting');
+      if (!call.connectTimeout) startConnectWatchdog();
     }
   } else if (data.status === Calls.CALL_STATUS.DECLINED) {
     endCall('Вызов отклонён', Calls.CALL_STATUS.DECLINED, false);
@@ -653,6 +867,7 @@ function handleCallData(data) {
 
 /** Закрыть соединение и остановить все треки. */
 function closePeerConnection() {
+  clearConnectTimers();
   if (call.pc) {
     try {
       call.pc.close();
@@ -797,13 +1012,19 @@ async function startCall(type) {
   try {
     call.pc = createPeerConnection();
     attachLocalTracks(call.pc, stream);
-    subscribeRemoteCandidates();
 
     const offer = await call.pc.createOffer();
     await call.pc.setLocalDescription(offer);
 
     await Calls.createCall({ callId, callerUid: uid, calleeUid: peerUid, type: call.type });
     await Calls.writeOffer(callId, call.pc.localDescription, uid);
+    // Ветка звонка готова: теперь можно писать накопленные кандидаты и
+    // подписываться на кандидаты собеседника. Подписка до создания ветки
+    // получала отказ правил базы и больше не восстанавливалась — из-за
+    // этого звонки и не соединялись.
+    call.signalingReady = true;
+    flushOutgoingCandidates();
+    subscribeRemoteCandidates();
     // Без этой отметки собеседник не узнает, что камера включена,
     // и не покажет видео.
     Calls.setCameraState(callId, uid, call.cameraOn).catch(() => {});
@@ -1037,12 +1258,15 @@ async function acceptIncoming() {
 
     await call.pc.setRemoteDescription({ type: 'offer', sdp: data.offer.sdp });
     call.remoteDescriptionSet = true;
+    call.appliedOfferSdp = data.offer.sdp;
     subscribeRemoteCandidates();
     flushPendingCandidates();
 
     const answer = await call.pc.createAnswer();
     await call.pc.setLocalDescription(answer);
     await Calls.writeAnswer(info.callId, call.pc.localDescription, uid);
+    call.signalingReady = true;
+    flushOutgoingCandidates();
     await Calls.updateCallStatus(info.callId, Calls.CALL_STATUS.ACCEPTED);
     Calls.setCameraState(info.callId, uid, call.cameraOn).catch(() => {});
     Calls.removeIncomingCall(uid, info.callId).catch(() => {});
@@ -1052,6 +1276,7 @@ async function acceptIncoming() {
 
     showCallWidget();
     setCallStatus('connecting');
+    startConnectWatchdog();
     renderCallInfo();
     prepareAudioOutput().catch(() => {});
     hydrateUsers([info.callerUid]).then(() => {

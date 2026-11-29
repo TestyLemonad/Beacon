@@ -37,7 +37,7 @@ import {
   onDisconnect,
   serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { db } from '../firebase-config.js?v=26.11.28.13';
+import { db } from '../firebase-config.js?v=26.11.29.13';
 
 /** Типы звонка. */
 export const CALL_TYPE_AUDIO = 'audio';
@@ -56,14 +56,50 @@ export const CALL_STATUS = Object.freeze({
 export const CALL_RING_TIMEOUT = 38;
 
 /**
- * Публичные STUN-серверы. TURN пока не используется: в строгих NAT
- * соединение может не установиться. Сюда достаточно добавить свой TURN,
- * чтобы включить его без правок остального кода.
+ * STUN помогает браузерам узнать свой внешний адрес. Этого достаточно,
+ * когда хотя бы у одной стороны «белый» IP и NAT не слишком строгий.
+ * Google и Cloudflare в части сетей (мобильный интернет, некоторые
+ * провайдеры) недоступны, поэтому третий сервер — запасной.
  */
-export const ICE_SERVERS = [
+const STUN_SERVERS = [
   { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
   { urls: ['stun:stun.cloudflare.com:3478'] },
+  { urls: ['stun:relay1.expressturn.com:3478'] },
 ];
+
+/**
+ * TURN-релей — единственный способ соединить звонок между разными сетями,
+ * когда обе стороны за «серым» IP (мобильный интернет, CGNAT, гостевой
+ * или корпоративный Wi-Fi): напрямую до такой сети не достучаться,
+ * и весь трафик идёт через релей.
+ *
+ * Как включить (карта не нужна):
+ *   1. Зарегистрироваться на expressturn.com — бесплатный тариф,
+ *      только email.
+ *   2. В личном кабинете скопировать username и credential (пароль).
+ *   3. Вписать их в поля ниже и выложить файлы на сайт.
+ *
+ * Пока строки пустые, TURN не используется и звонки идут напрямую —
+ * внутри одной сети это работает, между разными сетями часто нет.
+ * Вместо ExpressTURN подойдёт любой TURN-сервис: достаточно заменить
+ * urls и данные доступа.
+ */
+const TURN_SERVER = {
+  urls: [
+    'turn:relay1.expressturn.com:3478?transport=udp',
+    'turn:relay1.expressturn.com:3478?transport=tcp',
+  ],
+  username: '',
+  credential: '',
+};
+
+/**
+ * Единая точка правды: этот список уходит в RTCPeerConnection.
+ * TURN подключается сам, как только в нём появятся логин и пароль.
+ */
+export const ICE_SERVERS = TURN_SERVER.username && TURN_SERVER.credential
+  ? [...STUN_SERVERS, TURN_SERVER]
+  : STUN_SERVERS;
 
 /** Привести тип звонка к допустимому значению. */
 function normalizeType(type) {
