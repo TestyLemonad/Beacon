@@ -4,6 +4,34 @@
     ".write": false,
     ".validate": "auth == null || (!root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true)",
 
+    "fcmTokens": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true",
+        "$tokenKey": {
+          ".validate": "newData.hasChildren(['token', 'platform', 'updatedAt', 'focused', 'chatId'])",
+          "token": {
+            ".validate": "newData.isString() && newData.val().length <= 4096"
+          },
+          "platform": {
+            ".validate": "newData.isString() && newData.val().length <= 100"
+          },
+          "updatedAt": {
+            ".validate": "newData.isNumber() && newData.val() <= now / 1000 + 60"
+          },
+          "focused": {
+            ".validate": "newData.isBoolean()"
+          },
+          "chatId": {
+            ".validate": "newData.isString() && newData.val().length <= 128"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+
     "users": {
       ".read": "auth != null",
       "$uid": {

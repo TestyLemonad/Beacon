@@ -1,11 +1,11 @@
-import * as Chat from '../services/chat.js?v=26.11.29.17';
-import { buildChatListItem, sortedChats, visibleChats } from './chat-list.js?v=26.11.29.17';
-import { openChannelPreview, openChannelReadOnly, selectChat } from './chat-view.js?v=26.11.29.17';
-import { dom } from './dom.js?v=26.11.29.17';
-import { flashMessage } from './messages.js?v=26.11.29.17';
-import { CHAT_TYPE_ICONS, applyChatAvatar, applyProfileAvatar, buildNameWithStatus, buildUserNameWithStatus, chatStatusFor, getChatTitle, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=26.11.29.17';
-import { deepLink, state } from './state.js?v=26.11.29.17';
-import { createEl, formatListTime, plural, toast } from './utils.js?v=26.11.29.17';
+import * as Chat from '../services/chat.js?v=26.11.29.18';
+import { buildChatListItem, sortedChats, visibleChats } from './chat-list.js?v=26.11.29.18';
+import { openChannelPreview, openChannelReadOnly, selectChat } from './chat-view.js?v=26.11.29.18';
+import { dom } from './dom.js?v=26.11.29.18';
+import { flashMessage } from './messages.js?v=26.11.29.18';
+import { CHAT_TYPE_ICONS, applyChatAvatar, applyProfileAvatar, buildNameWithStatus, buildUserNameWithStatus, chatStatusFor, getChatTitle, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=26.11.29.18';
+import { deepLink, state } from './state.js?v=26.11.29.18';
+import { createEl, formatListTime, plural, toast } from './utils.js?v=26.11.29.18';
 
 /**
  * Поиск: пользователи по @юзернейму, каналы, свои чаты и сообщения
@@ -628,6 +628,15 @@ export async function openDeepLinkUsername(rawUsername) {
 /** Применить глубокую ссылку после входа в мессенджер. */
 export async function applyDeepLink() {
   if (deepLinkHandled || !state.user) return;
+  const pushChat = new URL(location.href).searchParams.get('chat');
+  if (pushChat && /^[A-Za-z0-9_-]{1,128}$/.test(pushChat)) {
+    deepLinkHandled = true;
+    try {
+      const chat = await Chat.getChat(pushChat);
+      if (chat) { state.chats.set(pushChat, chat); selectChat(pushChat); }
+    } catch { toast('Чат недоступен', 'error'); }
+    return;
+  }
   if (!deepLink.username && !deepLink.search) {
     deepLinkHandled = true;
     return;

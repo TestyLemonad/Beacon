@@ -1,10 +1,10 @@
-import * as Chat from '../services/chat.js?v=26.11.29.17';
-import * as Emoji from '../emoji.js?v=26.11.29.17';
-import { dom } from './dom.js?v=26.11.29.17';
-import { toggleReaction } from './message-menu.js?v=26.11.29.17';
-import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.11.29.17';
-import { state } from './state.js?v=26.11.29.17';
-import { isTouchDevice, toast } from './utils.js?v=26.11.29.17';
+import * as Chat from '../services/chat.js?v=26.11.29.18';
+import * as Emoji from '../emoji.js?v=26.11.29.18';
+import { dom } from './dom.js?v=26.11.29.18';
+import { toggleReaction } from './message-menu.js?v=26.11.29.18';
+import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.11.29.18';
+import { state } from './state.js?v=26.11.29.18';
+import { isTouchDevice, toast } from './utils.js?v=26.11.29.18';
 
 /**
  * Поле ввода, черновики, отправка, ответ и редактирование

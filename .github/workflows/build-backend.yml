@@ -1,0 +1,43 @@
+name: Build Beacon API
+on:
+  push:
+    paths: ['backend/**', 'server-launcher/**', '.github/workflows/build-backend.yml']
+  pull_request:
+    paths: ['backend/**', 'server-launcher/**', '.github/workflows/build-backend.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/test-push.mjs
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: test -f backend/Cargo.lock || cargo generate-lockfile --manifest-path backend/Cargo.toml
+      - run: test -f server-launcher/Cargo.lock || cargo generate-lockfile --manifest-path server-launcher/Cargo.toml
+      - run: cargo test --manifest-path backend/Cargo.toml --locked
+      - run: cargo check --manifest-path server-launcher/Cargo.toml --locked
+      - run: cargo install cross --version 0.2.5 --locked
+      - run: cross build --manifest-path backend/Cargo.toml --release --locked --target x86_64-unknown-linux-musl
+      - name: Verify static executable
+        run: |
+          file backend/target/x86_64-unknown-linux-musl/release/beacon-api
+          ! readelf -l backend/target/x86_64-unknown-linux-musl/release/beacon-api | grep INTERP
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beacon-api-linux-amd64
+          path: backend/target/x86_64-unknown-linux-musl/release/beacon-api
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cargo-lockfiles
+          path: |
+            backend/Cargo.lock
+            server-launcher/Cargo.lock

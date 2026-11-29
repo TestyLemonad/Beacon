@@ -1,29 +1,30 @@
-import * as Chat from '../services/chat.js?v=26.11.29.17';
-import * as Sessions from '../services/sessions.js?v=26.11.29.17';
-import { hideBannedScreen } from './access.js?v=26.11.29.17';
-import { refreshTargetAdminCard, refreshUsernameAdminBlocks } from './admin-target.js?v=26.11.29.17';
-import { closeInvitesModal, loadUsernameAliases } from './admin-usernames.js?v=26.11.29.17';
-import { logoutCurrentUser } from './auth-screen.js?v=26.11.29.17';
-import { archivedChats, closeChatCtxMenu, renderChatCtxFolders, renderChatCtxMenu, renderChatCtxNotify } from './chat-list-menu.js?v=26.11.29.17';
-import { closeArchiveModal, renderArchiveList, resetChatList, scheduleChatListRender } from './chat-list.js?v=26.11.29.17';
-import { renderChatMenu } from './chat-menu.js?v=26.11.29.17';
-import { closeSettingsModal, renderSettingsAdmins, renderSettingsAliases, renderSettingsMembers, settingsChatId } from './chat-settings.js?v=26.11.29.17';
-import { clearChatScoped, closeActiveChat, renderMainPanel, setupChatScoped } from './chat-view.js?v=26.11.29.17';
-import { startCallSubscriptions, stopCallSubscriptions } from './calls.js?v=26.11.29.17';
-import { cancelComposerMode } from './composer.js?v=26.11.29.17';
-import { dom } from './dom.js?v=26.11.29.17';
-import { closeCommentsModal, closePollModal, closeStatsModal } from './extras.js?v=26.11.29.17';
-import { closeMsgMenu } from './message-menu.js?v=26.11.29.17';
-import { renderMessages, resetMessages } from './messages.js?v=26.11.29.17';
-import { maybeNotifyChat, resetNotifications, scheduleMuteRefresh, startNotificationWindow } from './notifications.js?v=26.11.29.17';
-import { closePrefsModal, renderPrefsModal } from './prefs.js?v=26.11.29.17';
-import { renderProfileAliases } from './profile-modal.js?v=26.11.29.17';
-import { scheduleProfileRefresh, stopProfileWatch, updateSidebarUser, watchUserProfiles } from './profile-view.js?v=26.11.29.17';
-import { exitSearchMode } from './search.js?v=26.11.29.17';
-import { DEV_CHANNEL_ID, state } from './state.js?v=26.11.29.17';
-import { refreshStatsAuto, startStatsAuto, stopStatsAuto } from './stats-auto.js?v=26.11.29.17';
-import { renderCurrentStatus, renderStatusPreview } from './status-admin.js?v=26.11.29.17';
-import { toast } from './utils.js?v=26.11.29.17';
+import { syncPush } from '../services/push.js?v=26.11.29.18';
+import * as Chat from '../services/chat.js?v=26.11.29.18';
+import * as Sessions from '../services/sessions.js?v=26.11.29.18';
+import { hideBannedScreen } from './access.js?v=26.11.29.18';
+import { refreshTargetAdminCard, refreshUsernameAdminBlocks } from './admin-target.js?v=26.11.29.18';
+import { closeInvitesModal, loadUsernameAliases } from './admin-usernames.js?v=26.11.29.18';
+import { logoutCurrentUser } from './auth-screen.js?v=26.11.29.18';
+import { archivedChats, closeChatCtxMenu, renderChatCtxFolders, renderChatCtxMenu, renderChatCtxNotify } from './chat-list-menu.js?v=26.11.29.18';
+import { closeArchiveModal, renderArchiveList, resetChatList, scheduleChatListRender } from './chat-list.js?v=26.11.29.18';
+import { renderChatMenu } from './chat-menu.js?v=26.11.29.18';
+import { closeSettingsModal, renderSettingsAdmins, renderSettingsAliases, renderSettingsMembers, settingsChatId } from './chat-settings.js?v=26.11.29.18';
+import { clearChatScoped, closeActiveChat, renderMainPanel, setupChatScoped } from './chat-view.js?v=26.11.29.18';
+import { startCallSubscriptions, stopCallSubscriptions } from './calls.js?v=26.11.29.18';
+import { cancelComposerMode } from './composer.js?v=26.11.29.18';
+import { dom } from './dom.js?v=26.11.29.18';
+import { closeCommentsModal, closePollModal, closeStatsModal } from './extras.js?v=26.11.29.18';
+import { closeMsgMenu } from './message-menu.js?v=26.11.29.18';
+import { renderMessages, resetMessages } from './messages.js?v=26.11.29.18';
+import { maybeNotifyChat, resetNotifications, scheduleMuteRefresh, startNotificationWindow } from './notifications.js?v=26.11.29.18';
+import { closePrefsModal, renderPrefsModal } from './prefs.js?v=26.11.29.18';
+import { renderProfileAliases } from './profile-modal.js?v=26.11.29.18';
+import { scheduleProfileRefresh, stopProfileWatch, updateSidebarUser, watchUserProfiles } from './profile-view.js?v=26.11.29.18';
+import { exitSearchMode } from './search.js?v=26.11.29.18';
+import { DEV_CHANNEL_ID, state } from './state.js?v=26.11.29.18';
+import { refreshStatsAuto, startStatsAuto, stopStatsAuto } from './stats-auto.js?v=26.11.29.18';
+import { renderCurrentStatus, renderStatusPreview } from './status-admin.js?v=26.11.29.18';
+import { toast } from './utils.js?v=26.11.29.18';
 
 /**
  * Подписки Realtime Database и их очистка
@@ -169,6 +170,7 @@ export function startSubscriptions() {
   state.subscriptions.userSettings = Chat.subscribeToUserSettings(uid, (settings) => {
     state.settings = { lastSeenPrivacy: 'all', ...(settings || {}) };
     state.settingsLoaded = true;
+    syncPush(state.settings.notifications?.enabled !== false).then(renderPrefsModal).catch(error => console.warn('Web Push:', error.message));
     renderPrefsModal();
     refreshStatsAuto();
     scheduleChatListRender(); // скрытие промо-канала @dev могло измениться с другого устройства
