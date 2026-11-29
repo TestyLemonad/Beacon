@@ -1,13 +1,14 @@
-import * as Chat from '../services/chat.js?v=26.11.29.13';
-import * as Emoji from '../emoji.js?v=26.11.29.13';
-import { buildUnreadDivider, renderPinBar, selectChat } from './chat-view.js?v=26.11.29.13';
-import { dom } from './dom.js?v=26.11.29.13';
-import { openCommentsModal } from './extras.js?v=26.11.29.13';
-import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.11.29.13';
-import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.11.29.13';
-import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.11.29.13';
-import { state } from './state.js?v=26.11.29.13';
-import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.11.29.13';
+import * as Chat from '../services/chat.js?v=26.11.29.16';
+import * as Emoji from '../emoji.js?v=26.11.29.16';
+import { buildUnreadDivider, renderPinBar, selectChat } from './chat-view.js?v=26.11.29.16';
+import { dom } from './dom.js?v=26.11.29.16';
+import { openCommentsModal } from './extras.js?v=26.11.29.16';
+import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.11.29.16';
+import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.11.29.16';
+import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.11.29.16';
+import { state } from './state.js?v=26.11.29.16';
+import { renderMessageMarkdown } from './markdown.js?v=26.11.29.16';
+import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.11.29.16';
 
 /**
  * Лента сообщений: рендер, опросы, просмотры, комментарии
@@ -346,13 +347,12 @@ export function flashMessage(msgId) {
   return true;
 }
 
-/** Регулярка ссылок, @упоминаний и #хэштегов в тексте сообщения. */
+/** Регулярка ссылок, @упоминаний и #хэштегов в компактных превью. */
 const MESSAGE_LINK_REGEX = /((?:https?:\/\/|www\.)[^\s<>"']+|[@#][A-Za-z0-9_А-Яа-яЁё]{2,32})/gi;
 
 /** Убрать хвостовую пунктуацию, которая обычно не относится к ссылке. */
 function trimTrailingUrlPunctuation(url) {
   let result = String(url || '').replace(/[.,;:!?…»"']+$/, '');
-  // Закрывающая скобка остаётся, только если в ссылке есть открывающая.
   for (const [open, close] of [['(', ')'], ['[', ']'], ['{', '}']]) {
     while (result.endsWith(close) && result.split(close).length > result.split(open).length) {
       result = result.slice(0, -1);
@@ -361,7 +361,7 @@ function trimTrailingUrlPunctuation(url) {
   return result;
 }
 
-/** Текст сообщения с кликабельными ссылками, упоминаниями и хэштегами. */
+/** Текст с кликабельными ссылками и упоминаниями для компактных превью. */
 export function buildMessageText(text) {
   const span = createEl('span', 'bubble-text');
   for (const part of String(text || '').split(MESSAGE_LINK_REGEX)) {
@@ -535,7 +535,7 @@ function buildMessageElement(message, showSender) {
 
   // Текст с @упоминаниями и #хэштегами либо опрос (идеи 11, 18).
   if (message.poll) bubble.append(buildPollBlock(message));
-  else bubble.append(buildMessageText(message.text || ''));
+  else bubble.append(renderMessageMarkdown(message.text || '', openMentionOrHashtag));
 
   // Служебная строка: закреп, «изм.», галочки/просмотры, время.
   const meta = createEl('span', 'bubble-meta');
@@ -653,6 +653,8 @@ function buildMessageElement(message, showSender) {
 
   // ТВ-пульт и клавиатура: Enter на сообщении открывает меню.
   wrap.addEventListener('keydown', (event) => {
+    // Не перехватывать клавиши ссылок, чекбоксов и других вложенных элементов Markdown.
+    if (event.target !== wrap) return;
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
     const rect = wrap.getBoundingClientRect();

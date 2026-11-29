@@ -860,6 +860,233 @@ textarea:-webkit-autofill {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* Безопасный GitHub-подобный Markdown в сообщениях */
+.markdown-body {
+  width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.markdown-body > :first-child {
+  margin-top: 0;
+}
+.markdown-body > :last-child {
+  margin-bottom: 0;
+}
+.markdown-body p {
+  margin: 0.42em 0;
+}
+.markdown-body h1,
+.markdown-body h2,
+.markdown-body h3,
+.markdown-body h4,
+.markdown-body h5,
+.markdown-body h6 {
+  margin: 0.72em 0 0.38em;
+  line-height: 1.25;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.markdown-body h1 { font-size: 1.48em; }
+.markdown-body h2 { font-size: 1.32em; }
+.markdown-body h3 { font-size: 1.16em; }
+.markdown-body h4 { font-size: 1.06em; }
+.markdown-body h5,
+.markdown-body h6 { font-size: 1em; }
+.markdown-body h1,
+.markdown-body h2 {
+  padding-bottom: 0.2em;
+  border-bottom: 1px solid var(--border);
+}
+.markdown-body ul,
+.markdown-body ol {
+  margin: 0.4em 0;
+  padding-left: 1.55em;
+}
+.markdown-body li + li {
+  margin-top: 0.18em;
+}
+.markdown-body li > ul,
+.markdown-body li > ol {
+  margin-top: 0.22em;
+  margin-bottom: 0.22em;
+}
+.markdown-body blockquote {
+  margin: 0.5em 0;
+  padding: 0.12em 0 0.12em 0.8em;
+  border-left: 3px solid var(--accent);
+  color: var(--text-muted);
+}
+.markdown-body .markdown-alert {
+  margin: 0.52em 0;
+  padding: 0.52em 0.72em;
+  border-left: 3px solid var(--accent);
+  border-radius: 7px;
+  background: rgba(255, 184, 77, 0.07);
+}
+.markdown-body .markdown-alert-title {
+  margin: 0 0 0.3em;
+  color: var(--accent-text);
+  font-size: 0.93em;
+  font-weight: 700;
+}
+.markdown-body .markdown-alert > :last-child {
+  margin-bottom: 0;
+}
+.markdown-body .markdown-alert-tip {
+  border-left-color: var(--success);
+  background: rgba(123, 196, 127, 0.08);
+}
+.markdown-body .markdown-alert-important {
+  border-left-color: #a78bfa;
+  background: rgba(167, 139, 250, 0.08);
+}
+.markdown-body .markdown-alert-warning {
+  border-left-color: var(--accent-strong);
+  background: rgba(255, 167, 38, 0.08);
+}
+.markdown-body .markdown-alert-caution {
+  border-left-color: var(--danger);
+  background: rgba(255, 107, 107, 0.08);
+}
+.markdown-body .markdown-alert-tip .markdown-alert-title { color: var(--success); }
+.markdown-body .markdown-alert-important .markdown-alert-title { color: #a78bfa; }
+.markdown-body .markdown-alert-warning .markdown-alert-title { color: var(--accent-strong); }
+.markdown-body .markdown-alert-caution .markdown-alert-title { color: var(--danger); }
+.markdown-body hr {
+  height: 0;
+  margin: 0.75em 0;
+  border: 0;
+  border-top: 1px solid var(--border-strong);
+}
+.markdown-body :not(pre) > code {
+  padding: 0.12em 0.38em;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-input);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88em;
+  overflow-wrap: anywhere;
+}
+.markdown-body pre {
+  max-width: 100%;
+  margin: 0.55em 0;
+  padding: 0.72em 0.82em;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-input);
+  font-size: 0.88em;
+  line-height: 1.5;
+  white-space: pre;
+  -webkit-overflow-scrolling: touch;
+}
+.markdown-body pre code {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: inherit;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.markdown-body table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  margin: 0.55em 0;
+  overflow-x: auto;
+  border-collapse: collapse;
+  border-spacing: 0;
+  font-size: 0.92em;
+  -webkit-overflow-scrolling: touch;
+}
+.markdown-body th,
+.markdown-body td {
+  min-width: 3.4em;
+  padding: 0.32em 0.62em;
+  border: 1px solid var(--border-strong);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.markdown-body th {
+  background: var(--bg-hover);
+  font-weight: 700;
+}
+.markdown-body [align="center"] { text-align: center; }
+.markdown-body [align="right"] { text-align: right; }
+.markdown-body [align="left"] { text-align: left; }
+.markdown-body .markdown-task-list {
+  padding-left: 0;
+  list-style: none;
+}
+.markdown-body .markdown-task-list-item {
+  list-style: none;
+}
+.markdown-body hr.footnotes-sep {
+  margin-top: 0.8em;
+}
+.markdown-body section.footnotes {
+  font-size: 0.88em;
+}
+.markdown-body .footnote-ref {
+  font-size: 0.82em;
+}
+.markdown-body .markdown-internal-link {
+  text-decoration: none;
+}
+.markdown-body .markdown-task-checkbox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.05em;
+  height: 1.05em;
+  margin: 0 0.38em 0 0;
+  color: var(--text-muted);
+  font-size: 1.02em;
+  line-height: 1;
+  vertical-align: -0.12em;
+  cursor: default;
+}
+.markdown-task-checkbox.is-checked {
+  color: var(--success);
+}
+.markdown-body img.markdown-image {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 520px;
+  height: auto;
+  margin: 0.4em 0;
+  border-radius: 8px;
+  object-fit: contain;
+}
+.markdown-body a.markdown-image-link {
+  display: inline-block;
+  text-decoration: none;
+}
+.markdown-image-blocked {
+  color: var(--text-muted);
+  font-size: 0.92em;
+  font-style: italic;
+}
+.message.own .markdown-body :not(pre) > code,
+.message.own .markdown-body pre {
+  border-color: rgba(34, 24, 10, 0.24);
+  background: rgba(34, 24, 10, 0.08);
+}
+.message.own .markdown-body th {
+  background: rgba(34, 24, 10, 0.12);
+}
+.message.own .markdown-body th,
+.message.own .markdown-body td {
+  border-color: rgba(34, 24, 10, 0.28);
+}
+
 .bubble-time {
   align-self: flex-end;
   font-size: 10.5px;

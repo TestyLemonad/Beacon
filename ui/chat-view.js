@@ -1,16 +1,16 @@
-import * as Chat from '../services/chat.js?v=26.11.29.13';
-import * as Emoji from '../emoji.js?v=26.11.29.13';
-import { updateCallButtons } from './calls.js?v=26.11.29.13';
-import { renderChatList } from './chat-list.js?v=26.11.29.13';
-import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=26.11.29.13';
-import { autoGrowComposer, cancelComposerMode, clearOwnTyping, restoreDraftIntoComposer } from './composer.js?v=26.11.29.13';
-import { dom } from './dom.js?v=26.11.29.13';
-import { closeMsgMenu } from './message-menu.js?v=26.11.29.13';
-import { buildMessageText, flashMessage, renderMessages, resetMessages, scheduleMessagesRender } from './messages.js?v=26.11.29.13';
-import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=26.11.29.13';
-import { exitSearchMode, syncChatUrl } from './search.js?v=26.11.29.13';
-import { state } from './state.js?v=26.11.29.13';
-import { createEl, plural, toast } from './utils.js?v=26.11.29.13';
+import * as Chat from '../services/chat.js?v=26.11.29.16';
+import * as Emoji from '../emoji.js?v=26.11.29.16';
+import { updateCallButtons } from './calls.js?v=26.11.29.16';
+import { renderChatList } from './chat-list.js?v=26.11.29.16';
+import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=26.11.29.16';
+import { autoGrowComposer, cancelComposerMode, clearOwnTyping, restoreDraftIntoComposer } from './composer.js?v=26.11.29.16';
+import { dom } from './dom.js?v=26.11.29.16';
+import { closeMsgMenu } from './message-menu.js?v=26.11.29.16';
+import { buildMessageText, flashMessage, renderMessages, resetMessages, scheduleMessagesRender } from './messages.js?v=26.11.29.16';
+import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=26.11.29.16';
+import { exitSearchMode, syncChatUrl } from './search.js?v=26.11.29.16';
+import { state } from './state.js?v=26.11.29.16';
+import { createEl, plural, toast } from './utils.js?v=26.11.29.16';
 
 /**
  * Активный чат, предпросмотр канала, закрепы и лента

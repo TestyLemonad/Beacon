@@ -1,0 +1,452 @@
+import MarkdownIt from '../vendor/markdown-it-15.0.3.esm.min.js?v=26.11.29.16';
+import markdownItFootnote from '../vendor/markdown-it-footnote-4.0.0.esm.js?v=26.11.29.16';
+import DOMPurify from '../vendor/dompurify-3.5.0.es.js?v=26.11.29.16';
+
+/**
+ * Рендер Markdown в сообщениях.
+ *
+ * Markdown-it обеспечивает CommonMark/GFM, а DOMPurify — второй рубеж
+ * санитизации. Сырой HTML намеренно выключен: сообщения не могут добавить
+ * скрипты, обработчики событий, iframe, SVG/MathML или произвольные стили.
+ */
+
+const SAFE_TAGS = [
+  'a', 'blockquote', 'br', 'code', 'del', 'div', 'em', 'h1', 'h2', 'h3', 'h4', 'h5',
+  'h6', 'hr', 'img', 'li', 'ol', 'p', 'pre', 's', 'section', 'span', 'strong', 'sup',
+  'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul',
+];
+
+const SAFE_ATTRIBUTES = [
+  'align', 'alt', 'aria-checked', 'aria-label', 'class', 'href', 'id', 'rel', 'role', 'src',
+  'start', 'target', 'title',
+];
+
+const SANITIZE_OPTIONS = {
+  ALLOWED_TAGS: SAFE_TAGS,
+  ALLOWED_ATTR: SAFE_ATTRIBUTES,
+  ALLOW_DATA_ATTR: false,
+  ALLOW_ARIA_ATTR: true,
+  RETURN_DOM_FRAGMENT: true,
+};
+
+const MENTION_REGEX = /[@#][A-Za-z0-9_А-Яа-яЁё]{2,32}/g;
+const URL_CONTROL_REGEX = /[\u0000-\u0020\u007f\\]/;
+const HTTP_URL_REGEX = /^https?:\/\/[^/?#\\\s]+(?:[/?#][^\\\s]*)?$/i;
+const MAILTO_URL_REGEX = /^mailto:[^\s<>"'`]+$/i;
+const GITHUB_ALERT_TITLES = {
+  NOTE: 'Note',
+  TIP: 'Tip',
+  IMPORTANT: 'Important',
+  WARNING: 'Warning',
+  CAUTION: 'Caution',
+};
+
+/** Не загружать картинки с локальных имён/IP: они могут указывать на LAN. */
+function isLocalImageHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  if (
+    !host.includes('.')
+    || ['localhost', 'local', 'internal', 'lan', 'home', 'home.arpa', 'test', 'invalid'].includes(host)
+    || /\.(?:localhost|local|internal|lan|home|home\.arpa|test|invalid)$/.test(host)
+  ) return true;
+  // Для inline-картинок запрещаем IP-литералы, включая IPv6 и нестандартные
+  // числовые записи, нормализованные URL-парсером. Обычные DNS-хосты остаются.
+  if (/^\[[0-9a-f:.]+\]$/i.test(host) || /^\d+(?:\.\d+)*$/.test(host)) return true;
+  return false;
+}
+
+/**
+ * Принимать только абсолютные HTTP(S)-ссылки и mailto-ссылки.
+ * Относительные URL, data:, javascript:, file:, blob: и адреса с userinfo
+ * не являются ссылками Markdown в сообщениях Beacon.
+ */
+function safeMarkdownUrl(value, { image = false } = {}) {
+  const raw = String(value || '').trim();
+  if (!raw || URL_CONTROL_REGEX.test(raw)) return null;
+
+  const isHttp = HTTP_URL_REGEX.test(raw);
+  const isMailto = !image && MAILTO_URL_REGEX.test(raw);
+  if (!isHttp && !isMailto) return null;
+
+  try {
+    const url = new URL(raw);
+    if (isHttp && (url.protocol !== 'http:' && url.protocol !== 'https:')) return null;
+    if (isMailto && url.protocol !== 'mailto:') return null;
+    if (url.username || url.password) return null;
+    if (isHttp && !url.hostname) return null;
+    if (isMailto && !url.pathname) return null;
+    // Внешние изображения загружаем только по HTTPS, чтобы не допустить
+    // смешанный контент и случайную передачу данных по незашифрованному HTTP.
+    if (image && (url.protocol !== 'https:' || isLocalImageHost(url.hostname))) return null;
+    return url.href;
+  } catch (error) {
+    return null;
+  }
+}
+
+/** Добавить CSS-класс к токену Markdown-it, не затирая другие классы. */
+function addTokenClass(token, className) {
+  const classes = String(token.attrGet('class') || '').split(/\s+/).filter(Boolean);
+  if (!classes.includes(className)) classes.push(className);
+  token.attrSet('class', classes.join(' '));
+}
+
+/** GitHub Alerts: [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION]. */
+function enhanceGitHubAlerts(state) {
+  const tokens = state.tokens;
+  const alertPattern = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:[ \t]+([^\r\n]*))?(?:\r?\n|$)/i;
+
+  for (let index = 0; index < tokens.length; index += 1) {
+    const open = tokens[index];
+    if (open.type !== 'blockquote_open') continue;
+
+    let closeIndex = -1;
+    let inlineIndex = -1;
+    let nestedQuotes = 0;
+    for (let next = index + 1; next < tokens.length; next += 1) {
+      const candidate = tokens[next];
+      if (candidate.type === 'blockquote_open') {
+        nestedQuotes += 1;
+        continue;
+      }
+      if (candidate.type === 'blockquote_close') {
+        if (nestedQuotes === 0) {
+          closeIndex = next;
+          break;
+        }
+        nestedQuotes -= 1;
+        continue;
+      }
+      if (inlineIndex < 0 && nestedQuotes === 0 && candidate.type === 'inline') {
+        inlineIndex = next;
+      }
+    }
+    if (closeIndex < 0 || inlineIndex < 0) continue;
+
+    const inline = tokens[inlineIndex];
+    const marker = alertPattern.exec(inline.content);
+    if (!marker) continue;
+
+    const type = marker[1].toLowerCase();
+    const title = marker[2]?.trim() || GITHUB_ALERT_TITLES[marker[1].toUpperCase()];
+    const body = inline.content.slice(marker[0].length);
+    inline.content = body;
+    inline.children = [];
+    state.md.inline.parse(body, state.md, state.env, inline.children);
+
+    // Если заголовок занимал весь первый абзац, убираем пустой <p>.
+    if (!body.trim()) {
+      if (tokens[inlineIndex - 1]?.type === 'paragraph_open') tokens[inlineIndex - 1].hidden = true;
+      if (tokens[inlineIndex + 1]?.type === 'paragraph_close') tokens[inlineIndex + 1].hidden = true;
+    }
+
+    open.meta = { ...(open.meta || {}), markdownAlert: type };
+    tokens[closeIndex].meta = { ...(tokens[closeIndex].meta || {}), markdownAlert: type };
+
+    const titleToken = new state.Token('beacon_alert_title', 'p', 0);
+    titleToken.meta = { type, title };
+    tokens.splice(index + 1, 0, titleToken);
+  }
+}
+
+/**
+ * Расширения GFM: чек-листы и безопасное выравнивание таблиц.
+ * Markdown-it выдаёт для таблиц style-атрибуты; меняем их на ограниченный
+ * align, чтобы не разрешать произвольный inline CSS в санитайзере.
+ */
+function enhanceGfmTokens(state) {
+  enhanceGitHubAlerts(state);
+  const tokens = state.tokens;
+
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index];
+
+    if (token.type === 'th_open' || token.type === 'td_open') {
+      const style = token.attrGet('style') || '';
+      const align = /^text-align:(left|center|right)$/i.exec(style);
+      if (align) {
+        token.attrSet('align', align[1].toLowerCase());
+        token.attrs = (token.attrs || []).filter(([name]) => name !== 'style');
+      }
+    }
+
+    if (token.type !== 'list_item_open') continue;
+
+    // Ищем первый абзац самого пункта, не заходя во вложенный список.
+    let inline = null;
+    for (let next = index + 1; next < tokens.length; next += 1) {
+      const candidate = tokens[next];
+      if (candidate.type === 'list_item_open' || candidate.type === 'list_item_close') break;
+      if (candidate.type === 'inline') {
+        inline = candidate;
+        break;
+      }
+    }
+    if (!inline) continue;
+
+    const marker = /^\[([ xX])\][ \t]+/.exec(inline.content);
+    if (!marker || !Array.isArray(inline.children)) continue;
+
+    const checked = marker[1].toLowerCase() === 'x';
+    inline.content = inline.content.slice(marker[0].length);
+
+    // Префикс в дереве inline-токенов обычно является началом первого text;
+    // удаляем его, сохраняя последующие emphasis/link/code-токены как есть.
+    const firstTextIndex = inline.children.findIndex((child) => child.type === 'text' && child.content);
+    if (firstTextIndex >= 0) {
+      const firstText = inline.children[firstTextIndex];
+      if (firstText.content.startsWith(marker[0])) {
+        firstText.content = firstText.content.slice(marker[0].length);
+        if (!firstText.content) inline.children.splice(firstTextIndex, 1);
+      }
+    }
+
+    const checkbox = new state.Token('beacon_task_checkbox', 'input', 0);
+    checkbox.meta = { checked };
+    inline.children.unshift(checkbox);
+
+    addTokenClass(token, 'markdown-task-list-item');
+    let nestedListDepth = 0;
+    for (let parent = index - 1; parent >= 0; parent -= 1) {
+      const parentType = tokens[parent].type;
+      if (parentType === 'bullet_list_close' || parentType === 'ordered_list_close') {
+        nestedListDepth += 1;
+      } else if (parentType === 'bullet_list_open' || parentType === 'ordered_list_open') {
+        if (nestedListDepth === 0) {
+          addTokenClass(tokens[parent], 'markdown-task-list');
+          break;
+        }
+        nestedListDepth -= 1;
+      }
+    }
+  }
+}
+
+const markdown = new MarkdownIt({
+  html: false,
+  linkify: true,
+  breaks: true,
+  typographer: false,
+  xhtmlOut: false,
+});
+markdown.use(markdownItFootnote);
+
+// Сохраняем прежнюю авто-ссылку для www.example.com, но сразу переводим её
+// на HTTPS. linkify-it по умолчанию автоматически распознаёт только схемы.
+markdown.linkify.add('www.', {
+  validate(text, position, self) {
+    const validator = self.re.get_http_validator();
+    validator.lastIndex = 0;
+    const match = validator.exec(`//${text.slice(position)}`);
+    return match ? match[0].length - 2 : 0;
+  },
+  normalize(match) {
+    match.url = `https://${match.text}`;
+  },
+});
+
+// Не полагаться только на санитайзер: Markdown-it тоже блокирует небезопасные
+// схемы до генерации HTML. Отдельно проверяем src картинок после разбора.
+markdown.validateLink = (url) => Boolean(safeMarkdownUrl(url));
+markdown.core.ruler.after('inline', 'beacon_gfm_enhancements', enhanceGfmTokens);
+markdown.renderer.rules.beacon_task_checkbox = (tokens, index) => {
+  const checked = Boolean(tokens[index].meta?.checked);
+  const label = checked ? 'Отмечено' : 'Не отмечено';
+  const stateClass = checked ? ' is-checked' : '';
+  const glyph = checked ? '☑' : '☐';
+  return `<span class="markdown-task-checkbox${stateClass}" role="img" aria-label="${label}" title="${label}">${glyph}</span> `;
+};
+markdown.renderer.rules.blockquote_open = (tokens, index, options, env, renderer) => {
+  const type = tokens[index].meta?.markdownAlert;
+  if (!type) return renderer.renderToken(tokens, index, options);
+  return `<div class="markdown-alert markdown-alert-${type}">\n`;
+};
+markdown.renderer.rules.blockquote_close = (tokens, index, options, env, renderer) => (
+  tokens[index].meta?.markdownAlert
+    ? '</div>\n'
+    : renderer.renderToken(tokens, index, options)
+);
+markdown.renderer.rules.beacon_alert_title = (tokens, index) => {
+  const title = markdown.utils.escapeHtml(tokens[index].meta?.title || '');
+  return `<p class="markdown-alert-title">${title}</p>\n`;
+};
+
+/** Удалить ссылку-обёртку, оставив безопасное содержимое. */
+function unwrap(element) {
+  const parent = element.parentNode;
+  if (!parent) return;
+  while (element.firstChild) parent.insertBefore(element.firstChild, element);
+  element.remove();
+}
+
+/** Внешние ссылки открываются отдельно и не передают Referer/opener. */
+function decorateExternalLink(link, safeUrl) {
+  link.setAttribute('href', safeUrl);
+  link.classList.add('msg-link', 'msg-url');
+
+  if (safeUrl.startsWith('mailto:')) {
+    link.removeAttribute('target');
+    link.removeAttribute('rel');
+    link.removeAttribute('referrerpolicy');
+    return;
+  }
+
+  link.setAttribute('target', '_blank');
+  link.setAttribute('rel', 'noopener noreferrer nofollow ugc');
+  link.setAttribute('referrerpolicy', 'no-referrer');
+}
+
+/** Разрешить только якоря, у которых цель реально находится в этом сообщении. */
+function safeInternalAnchor(root, href) {
+  const match = /^#([A-Za-z][A-Za-z0-9_.:-]{0,120})$/.exec(String(href || ''));
+  if (!match) return false;
+  return Array.from(root.querySelectorAll('[id]')).some((element) => element.id === match[1]);
+}
+
+function decorateInternalLink(link, href, root) {
+  link.setAttribute('href', href);
+  link.classList.add('msg-link', 'markdown-internal-link');
+  link.removeAttribute('target');
+  link.removeAttribute('rel');
+  link.removeAttribute('referrerpolicy');
+  link.addEventListener('click', (event) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const targetId = href.slice(1);
+    const target = Array.from(root.querySelectorAll('[id]')).find((element) => element.id === targetId);
+    target?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
+}
+
+/** Разрешить ссылки и картинки уже после очистки Markdown-HTML. */
+function secureRenderedLinks(root) {
+  for (const link of root.querySelectorAll('a')) {
+    const href = link.getAttribute('href');
+    let safeUrl = safeMarkdownUrl(href);
+    if (!safeUrl && safeInternalAnchor(root, href)) {
+      decorateInternalLink(link, href, root);
+      continue;
+    }
+    if (!safeUrl) {
+      unwrap(link);
+      continue;
+    }
+
+    // Поведение прежнего рендера: голый www.example.com открывается по HTTPS.
+    if (/^http:\/\/www\./i.test(safeUrl) && link.textContent.trim().toLowerCase().startsWith('www.')) {
+      safeUrl = safeUrl.replace(/^http:/i, 'https:');
+    }
+    decorateExternalLink(link, safeUrl);
+  }
+
+  for (const image of root.querySelectorAll('img')) {
+    const safeUrl = safeMarkdownUrl(image.getAttribute('src'), { image: true });
+    if (!safeUrl) {
+      const fallback = document.createElement('span');
+      fallback.className = 'markdown-image-blocked';
+      fallback.textContent = image.getAttribute('alt') || 'Изображение заблокировано: нужна HTTPS-ссылка';
+      image.replaceWith(fallback);
+      continue;
+    }
+
+    image.setAttribute('src', safeUrl);
+    image.classList.add('markdown-image');
+    image.setAttribute('loading', 'lazy');
+    image.setAttribute('decoding', 'async');
+    image.setAttribute('referrerpolicy', 'no-referrer');
+    image.setAttribute('draggable', 'false');
+
+    // Как в GitHub, клик по картинке открывает исходный файл. Не создаём
+    // вложенные ссылки, если автор уже обернул изображение ссылкой в Markdown.
+    if (!image.parentElement?.closest('a')) {
+      const link = document.createElement('a');
+      link.classList.add('markdown-image-link');
+      decorateExternalLink(link, safeUrl);
+      image.replaceWith(link);
+      link.append(image);
+    }
+  }
+}
+
+/** Заменить обычные @упоминания и #хэштеги на безопасные UI-кнопки. */
+function decorateMentions(root, onMention) {
+  if (typeof onMention !== 'function') return;
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (!node.nodeValue || !MENTION_REGEX.test(node.nodeValue)) {
+        MENTION_REGEX.lastIndex = 0;
+        return NodeFilter.FILTER_REJECT;
+      }
+      MENTION_REGEX.lastIndex = 0;
+      if (node.parentElement?.closest('a, code, pre, button, input')) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+
+  const textNodes = [];
+  while (walker.nextNode()) textNodes.push(walker.currentNode);
+
+  for (const node of textNodes) {
+    const text = node.nodeValue;
+    const parts = [];
+    let cursor = 0;
+    MENTION_REGEX.lastIndex = 0;
+    let match;
+
+    while ((match = MENTION_REGEX.exec(text)) !== null) {
+      if (match.index > cursor) parts.push(document.createTextNode(text.slice(cursor, match.index)));
+      const token = match[0];
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'msg-link msg-mention';
+      button.textContent = token;
+      button.setAttribute('aria-label', `Открыть ${token}`);
+      button.addEventListener('click', (event) => {
+        event.stopPropagation();
+        onMention(token);
+      });
+      parts.push(button);
+      cursor = match.index + token.length;
+    }
+
+    if (cursor < text.length) parts.push(document.createTextNode(text.slice(cursor)));
+    if (parts.length) node.replaceWith(...parts);
+  }
+}
+
+/** Последовательный ID делает якоря сносок уникальными между сообщениями. */
+let markdownRenderSequence = 0;
+
+/**
+ * Собрать безопасный DOM сообщения из Markdown.
+ *
+ * Параметр onMention передаёт существующую навигацию Beacon для @имён и
+ * #хэштегов; в блоках кода и уже созданных ссылках эти токены не меняются.
+ */
+export function renderMessageMarkdown(value, onMention) {
+  const source = String(value || '');
+  const body = document.createElement('div');
+  body.className = 'bubble-text markdown-body';
+
+  let fragment;
+  try {
+    const env = { docId: `m${++markdownRenderSequence}` };
+    const rendered = markdown.render(source, env);
+    fragment = DOMPurify.sanitize(rendered, SANITIZE_OPTIONS);
+  } catch (error) {
+    // При ошибке парсера/DOMPurify показываем исходный текст, а не HTML.
+    body.textContent = source;
+    return body;
+  }
+
+  if (!fragment || fragment.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) {
+    body.textContent = source;
+    return body;
+  }
+
+  body.append(fragment);
+  secureRenderedLinks(body);
+  decorateMentions(body, onMention);
+  return body;
+}
