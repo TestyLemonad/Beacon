@@ -5,12 +5,12 @@
  * services/calls.js и Realtime Database. Здесь только UI и медиапотоки:
  * окно входящего вызова, окно разговора, звуковые сигналы и управление.
  */
-import * as Calls from '../services/calls.js?v=26.11.29.16';
-import * as Chat from '../services/chat.js?v=26.11.29.16';
-import { dom } from './dom.js?v=26.11.29.16';
-import { applyProfileAvatar, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.11.29.16';
-import { state } from './state.js?v=26.11.29.16';
-import { toast } from './utils.js?v=26.11.29.16';
+import * as Calls from '../services/calls.js?v=26.11.29.17';
+import * as Chat from '../services/chat.js?v=26.11.29.17';
+import { dom } from './dom.js?v=26.11.29.17';
+import { applyProfileAvatar, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.11.29.17';
+import { state } from './state.js?v=26.11.29.17';
+import { toast } from './utils.js?v=26.11.29.17';
 
 /**
  * Состояние текущего звонка. Один звонок на вкладку: пока он активен,

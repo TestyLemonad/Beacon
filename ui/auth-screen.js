@@ -1,15 +1,15 @@
-import * as Auth from '../services/auth.js?v=26.11.29.16';
-import * as Chat from '../services/chat.js?v=26.11.29.16';
-import * as Invites from '../services/invites.js?v=26.11.29.16';
-import * as Sessions from '../services/sessions.js?v=26.11.29.16';
-import { hideBannedScreen } from './access.js?v=26.11.29.16';
-import { flushDrafts } from './composer.js?v=26.11.29.16';
-import { dom } from './dom.js?v=26.11.29.16';
-import { closePrefsModal } from './prefs.js?v=26.11.29.16';
-import { saveProfileForm } from './profile-modal.js?v=26.11.29.16';
-import { enqueueRoute, enterMessenger } from './router.js?v=26.11.29.16';
-import { deepLink, state } from './state.js?v=26.11.29.16';
-import { toast } from './utils.js?v=26.11.29.16';
+import * as Auth from '../services/auth.js?v=26.11.29.17';
+import * as Chat from '../services/chat.js?v=26.11.29.17';
+import * as Invites from '../services/invites.js?v=26.11.29.17';
+import * as Sessions from '../services/sessions.js?v=26.11.29.17';
+import { hideBannedScreen } from './access.js?v=26.11.29.17';
+import { flushDrafts } from './composer.js?v=26.11.29.17';
+import { dom } from './dom.js?v=26.11.29.17';
+import { closePrefsModal } from './prefs.js?v=26.11.29.17';
+import { saveProfileForm } from './profile-modal.js?v=26.11.29.17';
+import { enqueueRoute, enterMessenger } from './router.js?v=26.11.29.17';
+import { deepLink, state } from './state.js?v=26.11.29.17';
+import { toast } from './utils.js?v=26.11.29.17';
 
 /**
  * Экраны входа, регистрации, инвайта и онбординга
