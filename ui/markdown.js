@@ -1,25 +1,37 @@
-import MarkdownIt from '../vendor/markdown-it-15.0.3.esm.min.js?v=26.11.29.16';
-import markdownItFootnote from '../vendor/markdown-it-footnote-4.0.0.esm.js?v=26.11.29.16';
-import DOMPurify from '../vendor/dompurify-3.5.0.es.js?v=26.11.29.16';
+import MarkdownIt from '../vendor/markdown-it-15.0.3.esm.min.js?v=26.11.29.17';
+import markdownItFootnote from '../vendor/markdown-it-footnote-4.0.0.esm.js?v=26.11.29.17';
+import DOMPurify from '../vendor/dompurify-3.5.0.es.js?v=26.11.29.17';
 
 /**
  * Рендер Markdown в сообщениях.
  *
  * Markdown-it обеспечивает CommonMark/GFM, а DOMPurify — второй рубеж
- * санитизации. Сырой HTML намеренно выключен: сообщения не могут добавить
- * скрипты, обработчики событий, iframe, SVG/MathML или произвольные стили.
+ * санитизации. Raw HTML поддерживается по GitHub-подобному сценарию, но только
+ * для безопасного allowlist-тега/атрибута; скрипты, обработчики событий,
+ * iframe, SVG/MathML, формы и произвольные стили запрещены.
  */
 
 const SAFE_TAGS = [
-  'a', 'blockquote', 'br', 'code', 'del', 'div', 'em', 'h1', 'h2', 'h3', 'h4', 'h5',
-  'h6', 'hr', 'img', 'li', 'ol', 'p', 'pre', 's', 'section', 'span', 'strong', 'sup',
-  'table', 'tbody', 'td', 'th', 'thead', 'tr', 'ul',
+  'a', 'abbr', 'b', 'blockquote', 'br', 'center', 'cite', 'code', 'dd', 'del', 'details',
+  'div', 'dl', 'dt', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'ins',
+  'kbd', 'li', 'mark', 'ol', 'p', 'pre', 'q', 's', 'samp', 'section', 'small', 'span',
+  'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead',
+  'tr', 'u', 'ul', 'var', 'wbr',
 ];
 
 const SAFE_ATTRIBUTES = [
-  'align', 'alt', 'aria-checked', 'aria-label', 'class', 'href', 'id', 'rel', 'role', 'src',
-  'start', 'target', 'title',
+  'align', 'alt', 'aria-checked', 'aria-label', 'class', 'colspan', 'height', 'href', 'id',
+  'open', 'rel', 'role', 'rowspan', 'scope', 'src', 'start', 'target', 'title', 'width',
 ];
+
+const SAFE_MARKDOWN_CLASSES = new Set([
+  'footnote-backref', 'footnote-item', 'footnote-ref', 'footnotes', 'footnotes-list',
+  'footnotes-sep', 'is-checked', 'markdown-alert', 'markdown-alert-caution',
+  'markdown-alert-important', 'markdown-alert-note', 'markdown-alert-title',
+  'markdown-alert-tip', 'markdown-alert-warning', 'markdown-task-checkbox',
+  'markdown-task-list', 'markdown-task-list-item',
+]);
+const LANGUAGE_CLASS_REGEX = /^language-[A-Za-z0-9_+.-]{1,40}$/;
 
 const SANITIZE_OPTIONS = {
   ALLOWED_TAGS: SAFE_TAGS,
@@ -56,27 +68,36 @@ function isLocalImageHost(hostname) {
 }
 
 /**
- * Принимать только абсолютные HTTP(S)-ссылки и mailto-ссылки.
- * Относительные URL, data:, javascript:, file:, blob: и адреса с userinfo
- * не являются ссылками Markdown в сообщениях Beacon.
+ * Разрешать только HTTP(S), mailto и относительные URL текущего origin.
+ * Не принимаем protocol-relative и активные схемы; относительные пути нужны
+ * для содержимого README вроде `![логотип](icon.png)`.
  */
 function safeMarkdownUrl(value, { image = false } = {}) {
   const raw = String(value || '').trim();
-  if (!raw || URL_CONTROL_REGEX.test(raw)) return null;
+  if (!raw || raw.startsWith('#') || URL_CONTROL_REGEX.test(raw)) return null;
 
   const isHttp = HTTP_URL_REGEX.test(raw);
   const isMailto = !image && MAILTO_URL_REGEX.test(raw);
-  if (!isHttp && !isMailto) return null;
+  const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(raw);
+  const isRelative = !isHttp && !isMailto && !hasScheme && !raw.startsWith('//');
+  if (!isHttp && !isMailto && !isRelative) return null;
 
   try {
-    const url = new URL(raw);
-    if (isHttp && (url.protocol !== 'http:' && url.protocol !== 'https:')) return null;
-    if (isMailto && url.protocol !== 'mailto:') return null;
+    const url = isRelative
+      ? new URL(raw, window.location.href)
+      : new URL(raw);
     if (url.username || url.password) return null;
-    if (isHttp && !url.hostname) return null;
-    if (isMailto && !url.pathname) return null;
-    // Внешние изображения загружаем только по HTTPS, чтобы не допустить
-    // смешанный контент и случайную передачу данных по незашифрованному HTTP.
+    if (isMailto) return url.protocol === 'mailto:' && url.pathname ? url.href : null;
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    if (!url.hostname) return null;
+
+    if (isRelative) {
+      // Не позволяем относительной на вид ссылке уйти на другой origin.
+      return url.origin === window.location.origin ? url.href : null;
+    }
+
+    // Внешние изображения — только HTTPS и публичные доменные имена. Относительные
+    // same-origin-ассеты разрешены и в локальном HTTP-предпросмотре.
     if (image && (url.protocol !== 'https:' || isLocalImageHost(url.hostname))) return null;
     return url.href;
   } catch (error) {
@@ -223,7 +244,7 @@ function enhanceGfmTokens(state) {
 }
 
 const markdown = new MarkdownIt({
-  html: false,
+  html: true,
   linkify: true,
   breaks: true,
   typographer: false,
@@ -270,6 +291,64 @@ markdown.renderer.rules.beacon_alert_title = (tokens, index) => {
   const title = markdown.utils.escapeHtml(tokens[index].meta?.title || '');
   return `<p class="markdown-alert-title">${title}</p>\n`;
 };
+
+/** Отфильтровать HTML-атрибуты, которые не нужны Markdown или footnote-плагину. */
+function filterSanitizedFragment(fragment, docId) {
+  const idPrefix = `-${docId}-`;
+  for (const element of fragment.querySelectorAll('*')) {
+    if (element.hasAttribute('class')) {
+      const classes = Array.from(element.classList).filter((className) => (
+        SAFE_MARKDOWN_CLASSES.has(className) || LANGUAGE_CLASS_REGEX.test(className)
+      ));
+      if (classes.length) element.className = classes.join(' ');
+      else element.removeAttribute('class');
+    }
+
+    if (element.hasAttribute('id')) {
+      const id = element.id;
+      const footnoteNumber = id.slice(id.indexOf(idPrefix) + idPrefix.length);
+      const footnoteRef = id.startsWith(`fnref${idPrefix}`)
+        && /^\d+(?::\d+)?$/.test(footnoteNumber)
+        && element.tagName === 'A'
+        && Boolean(element.closest('.footnote-ref'));
+      const footnoteItem = id.startsWith(`fn${idPrefix}`)
+        && /^\d+(?::\d+)?$/.test(footnoteNumber)
+        && element.tagName === 'LI'
+        && element.classList.contains('footnote-item');
+      if (!footnoteRef && !footnoteItem) element.removeAttribute('id');
+    }
+
+    if (element.hasAttribute('align')) {
+      const align = element.getAttribute('align').toLowerCase();
+      if (['left', 'center', 'right'].includes(align)) element.setAttribute('align', align);
+      else element.removeAttribute('align');
+    }
+
+    if (element.hasAttribute('open') && element.tagName !== 'DETAILS') element.removeAttribute('open');
+    if (element.hasAttribute('scope') && !['row', 'col', 'rowgroup', 'colgroup'].includes(element.getAttribute('scope').toLowerCase())) {
+      element.removeAttribute('scope');
+    }
+
+    for (const dimension of ['colspan', 'rowspan', 'start', 'width', 'height']) {
+      if (!element.hasAttribute(dimension)) continue;
+      const value = element.getAttribute(dimension);
+      const limit = dimension === 'width' || dimension === 'height'
+        ? 4096
+        : dimension === 'colspan' || dimension === 'rowspan' ? 100 : 1000000;
+      const minimum = dimension === 'start' ? 0 : 1;
+      const appliesToElement = (dimension === 'width' || dimension === 'height')
+        ? element.tagName === 'IMG'
+        : (dimension === 'colspan' || dimension === 'rowspan')
+          ? element.tagName === 'TD' || element.tagName === 'TH'
+          : element.tagName === 'OL';
+      if (!appliesToElement || !/^\d{1,7}$/.test(value) || Number(value) < minimum || Number(value) > limit) {
+        element.removeAttribute(dimension);
+      } else {
+        element.setAttribute(dimension, String(Number(value)));
+      }
+    }
+  }
+}
 
 /** Удалить ссылку-обёртку, оставив безопасное содержимое. */
 function unwrap(element) {
@@ -430,9 +509,10 @@ export function renderMessageMarkdown(value, onMention) {
   body.className = 'bubble-text markdown-body';
 
   let fragment;
+  let docId;
   try {
-    const env = { docId: `m${++markdownRenderSequence}` };
-    const rendered = markdown.render(source, env);
+    docId = `m${++markdownRenderSequence}`;
+    const rendered = markdown.render(source, { docId });
     fragment = DOMPurify.sanitize(rendered, SANITIZE_OPTIONS);
   } catch (error) {
     // При ошибке парсера/DOMPurify показываем исходный текст, а не HTML.
@@ -441,6 +521,13 @@ export function renderMessageMarkdown(value, onMention) {
   }
 
   if (!fragment || fragment.nodeType !== Node.DOCUMENT_FRAGMENT_NODE) {
+    body.textContent = source;
+    return body;
+  }
+
+  try {
+    filterSanitizedFragment(fragment, docId);
+  } catch (error) {
     body.textContent = source;
     return body;
   }
