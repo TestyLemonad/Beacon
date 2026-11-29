@@ -1,11 +1,12 @@
-import * as Chat from '../services/chat.js?v=26.11.29.17';
-import { EMPTY_CHAT_META, getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.11.29.17';
-import { selectChat } from './chat-view.js?v=26.11.29.17';
-import { dom } from './dom.js?v=26.11.29.17';
-import { renderPrefsModal } from './prefs.js?v=26.11.29.17';
-import { getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.11.29.17';
-import { state } from './state.js?v=26.11.29.17';
-import { formatTime, toast } from './utils.js?v=26.11.29.17';
+import { syncPush, pushReady } from '../services/push.js?v=26.11.29.18';
+import * as Chat from '../services/chat.js?v=26.11.29.18';
+import { EMPTY_CHAT_META, getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.11.29.18';
+import { selectChat } from './chat-view.js?v=26.11.29.18';
+import { dom } from './dom.js?v=26.11.29.18';
+import { renderPrefsModal } from './prefs.js?v=26.11.29.18';
+import { getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.11.29.18';
+import { state } from './state.js?v=26.11.29.18';
+import { formatTime, toast } from './utils.js?v=26.11.29.18';
 
 /**
  * Уведомления в браузере: разрешение, звук, мьют и тестовое уведомление
@@ -145,6 +146,10 @@ export async function requestNotificationPermission(silent = false) {
     }
   }
 
+  if (permission === 'granted') {
+    try { await syncPush(myNotificationSettings().enabled !== false); }
+    catch (error) { console.warn(error); if (!silent) toast('Не удалось подключить Web Push. Проверьте конфигурацию и повторите включение.', 'error'); }
+  }
   renderNotificationSettings();
   if (!silent) {
     if (permission === 'granted') toast('Уведомления разрешены', 'success');
@@ -262,6 +267,9 @@ export function maybeNotifyChat(chatId, chat) {
   const focused = document.visibilityState === 'visible' && document.hasFocus();
   if (focused && (chatId === state.activeChatId || chatId === state.channelPreview?.chatId)) return;
 
+  // Hidden tabs receive FCM through the worker; don't duplicate via RTDB.
+  if (pushReady() && document.visibilityState !== 'visible') return;
+
   // Имя отправителя могло ещё не загрузиться — догружаем для следующих раз.
   hydrateUsers([last.sender]).catch(() => {});
 
@@ -315,6 +323,7 @@ export async function saveNotificationSetting(key, enabled) {
   renderPrefsModal();
   try {
     await Chat.setNotificationSetting(state.user.uid, key, enabled);
+    if (key === 'enabled') await syncPush(enabled);
   } catch (error) {
     console.error(error);
     toast('Не удалось сохранить настройку уведомлений', 'error');
@@ -356,7 +365,7 @@ export function renderNotificationSettings() {
   } else if (permission === 'default') {
     hint = 'Браузер ещё не спрашивал разрешение. Нажмите кнопку ниже — без него уведомления не появятся.';
   } else {
-    hint = 'Разрешение выдано. Уведомления приходят, пока вкладка Beacon открыта.';
+    hint = pushReady() ? 'Web Push подключён: уведомления доступны и при закрытой вкладке.' : 'Разрешение выдано. Web Push ещё не подключён; уведомления работают в открытой вкладке.';
   }
   dom.notifPermissionHint.textContent = hint;
 }

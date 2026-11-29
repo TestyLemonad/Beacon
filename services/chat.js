@@ -1,3 +1,4 @@
+import { notifyMessage } from './push.js?v=26.11.29.18';
 /**
  * Beacon — сервис чатов, профилей и сообщений.
  *
@@ -69,7 +70,7 @@ import {
   runTransaction,
   increment,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { auth, db } from '../firebase-config.js?v=26.11.29.17';
+import { auth, db } from '../firebase-config.js?v=26.11.29.18';
 
 /** Сколько сообщений подгружать в историю чата (пагинация). */
 export const MESSAGES_PAGE_SIZE = 50;
@@ -2623,6 +2624,7 @@ export async function sendMessage(chatId, senderUid, text, options = {}) {
   };
 
   await update(ref(db), updates);
+  notifyMessage(chatId, messageId).catch(error => console.warn('Push не отправлен:', error.message));
   return messageId;
 }
 
@@ -3060,6 +3062,7 @@ export async function sendPollMessage(chatId, senderUid, {
     [`messages/${chatId}/${messageId}`]: message,
     [`chats/${chatId}/lastMessage`]: { text: '📊 ' + cleanQuestion, sender: senderUid, timestamp },
   });
+  notifyMessage(chatId, messageId).catch(error => console.warn('Push не отправлен:', error.message));
   return messageId;
 }
 

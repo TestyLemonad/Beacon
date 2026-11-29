@@ -1,4 +1,16 @@
 {
+  "fcmTokens": {
+    "user1_id": {
+      "sha256_token_hex": {
+        "token": "FCM_REGISTRATION_TOKEN_EXAMPLE",
+        "platform": "web",
+        "updatedAt": 1728723605,
+        "focused": false,
+        "chatId": ""
+      }
+    }
+  },
+
   "users": {
     "user1_id": {
       "username": "smotritel_mayaka",

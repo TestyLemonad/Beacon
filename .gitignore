@@ -6,3 +6,12 @@ auya-beacon.user.js
 
 # Исходники форка Twemoji — только для справки, в репозиторий не входят
 /twemoji-fork/
+
+# Backend secrets and deployment binaries
+.env
+.env.*
+!.env.example
+service-account.json
+**/target/
+/server-launcher/beacon-api
+/server-launcher/cloudflared

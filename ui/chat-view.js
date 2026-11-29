@@ -1,16 +1,17 @@
-import * as Chat from '../services/chat.js?v=26.11.29.17';
-import * as Emoji from '../emoji.js?v=26.11.29.17';
-import { updateCallButtons } from './calls.js?v=26.11.29.17';
-import { renderChatList } from './chat-list.js?v=26.11.29.17';
-import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=26.11.29.17';
-import { autoGrowComposer, cancelComposerMode, clearOwnTyping, restoreDraftIntoComposer } from './composer.js?v=26.11.29.17';
-import { dom } from './dom.js?v=26.11.29.17';
-import { closeMsgMenu } from './message-menu.js?v=26.11.29.17';
-import { buildMessageText, flashMessage, renderMessages, resetMessages, scheduleMessagesRender } from './messages.js?v=26.11.29.17';
-import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=26.11.29.17';
-import { exitSearchMode, syncChatUrl } from './search.js?v=26.11.29.17';
-import { state } from './state.js?v=26.11.29.17';
-import { createEl, plural, toast } from './utils.js?v=26.11.29.17';
+import { updatePushFocus } from '../services/push.js?v=26.11.29.18';
+import * as Chat from '../services/chat.js?v=26.11.29.18';
+import * as Emoji from '../emoji.js?v=26.11.29.18';
+import { updateCallButtons } from './calls.js?v=26.11.29.18';
+import { renderChatList } from './chat-list.js?v=26.11.29.18';
+import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=26.11.29.18';
+import { autoGrowComposer, cancelComposerMode, clearOwnTyping, restoreDraftIntoComposer } from './composer.js?v=26.11.29.18';
+import { dom } from './dom.js?v=26.11.29.18';
+import { closeMsgMenu } from './message-menu.js?v=26.11.29.18';
+import { buildMessageText, flashMessage, renderMessages, resetMessages, scheduleMessagesRender } from './messages.js?v=26.11.29.18';
+import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=26.11.29.18';
+import { exitSearchMode, syncChatUrl } from './search.js?v=26.11.29.18';
+import { state } from './state.js?v=26.11.29.18';
+import { createEl, plural, toast } from './utils.js?v=26.11.29.18';
 
 /**
  * Активный чат, предпросмотр канала, закрепы и лента
@@ -185,6 +186,7 @@ export function selectChat(chatId) {
     }
   }
   state.activeChatId = chatId;
+  updatePushFocus(chatId).catch(() => {});
   document.body.classList.add('chat-open');
 
   if (chatChanged) {
@@ -235,6 +237,7 @@ export function closeActiveChat() {
     state.chats.delete(state.activeChatId); // канал только для чтения
   }
   state.activeChatId = null;
+  updatePushFocus(null).catch(() => {});
   state.messages = [];
   state.stickToBottom = true;
   renderChatList();
@@ -247,6 +250,7 @@ export async function openChannelPreview(chatId) {
   state.subscriptions.messages?.();
   state.subscriptions.messages = null;
   state.activeChatId = null;
+  updatePushFocus(null).catch(() => {});
 
   state.channelPreview = { chatId, chat: null };
   document.body.classList.add('chat-open');
@@ -530,3 +534,10 @@ function resetChatView() {
   pinBarSignature = null;
 }
 
+
+// Heartbeat expires server-side after 90 seconds, including abrupt disconnects.
+const publishPushFocus = () => updatePushFocus(state.activeChatId).catch(() => {});
+setInterval(publishPushFocus, 30000);
+window.addEventListener('focus', publishPushFocus);
+window.addEventListener('blur', publishPushFocus);
+document.addEventListener('visibilitychange', publishPushFocus);
