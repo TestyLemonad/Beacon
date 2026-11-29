@@ -21,8 +21,8 @@ const EMOJI_ASSET_BASE = `${CDN_ORIGIN}/assets/svg/`;
  * Подключается в index.html обычным <script defer>, поэтому к моменту
  * первого рендера window.twemoji уже есть; здесь — запасная загрузка.
  */
-const TWEMOJI_SRC = './vendor/twemoji.min.js?v=26.11.29.13';
-const CATALOG_URL = './data/emoji.json?v=26.11.29.13';
+const TWEMOJI_SRC = './vendor/twemoji.min.js?v=26.11.29.16';
+const CATALOG_URL = './data/emoji.json?v=26.11.29.16';
 
 /**
  * Контейнеры, где эмодзи заменяются на Twemoji. Специально не включаем
@@ -165,19 +165,36 @@ function handleEmojiImageError() {
 function parseRoot(root) {
   if (!twemoji || !root || !root.isConnected) return;
 
-  twemoji.parse(root, {
-    base: `${CDN_ORIGIN}/assets/`,
-    folder: 'svg',
-    ext: '.svg',
-    className: 'emoji',
-    callback: emojiImageSrc,
-    attributes: (raw, icon) => ({
-      loading: 'lazy',
-      decoding: 'async',
-      'data-emoji-icon': icon,
-    }),
-    onerror: handleEmojiImageError,
-  });
+  // Не заменять эмодзи внутри Markdown-кода: код должен оставаться буквальным.
+  // Twemoji сам пропускает textarea, поэтому на время парсинга маскируем только
+  // верхнеуровневые code/pre-узлы, а затем восстанавливаем исходные элементы.
+  const skippedCode = [];
+  for (const node of root.querySelectorAll?.('.markdown-body pre, .markdown-body code') || []) {
+    if (node.parentElement?.closest('.markdown-body pre, .markdown-body code')) continue;
+    const placeholder = document.createElement('textarea');
+    placeholder.hidden = true;
+    placeholder.setAttribute('aria-hidden', 'true');
+    node.replaceWith(placeholder);
+    skippedCode.push({ node, placeholder });
+  }
+
+  try {
+    twemoji.parse(root, {
+      base: `${CDN_ORIGIN}/assets/`,
+      folder: 'svg',
+      ext: '.svg',
+      className: 'emoji',
+      callback: emojiImageSrc,
+      attributes: (raw, icon) => ({
+        loading: 'lazy',
+        decoding: 'async',
+        'data-emoji-icon': icon,
+      }),
+      onerror: handleEmojiImageError,
+    });
+  } finally {
+    for (const { node, placeholder } of skippedCode) placeholder.replaceWith(node);
+  }
 }
 
 function parseRoots(roots) {
