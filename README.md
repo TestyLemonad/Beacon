@@ -164,8 +164,10 @@
 | Логика      | JavaScript (ES-модули), без фреймворков                 |
 | Авторизация | Firebase Authentication 13.0.0 (Email/Password, Google) |
 | Данные      | Firebase Realtime Database                              |
+| Web Push    | Firebase Cloud Messaging 13.0.0, Service Worker         |
+| Push-API    | Rust (`axum`, `tokio`, `reqwest`, `jsonwebtoken`), FCM HTTP v1 |
 | Хостинг     | Статическая раздача файлов, домен через `CNAME`         |
-| Сборка      | Отсутствует: нет `package.json`, bundle и compile-шага  |
+| Сборка      | Фронтенд без сборщика (`package.json` нет); `/backend` и `/server-launcher` собираются Cargo |
 
 Firebase SDK подключается по CDN (`gstatic`) в модульном режиме.
 Analytics намеренно не инициализируется — для мессенджера он не нужен.
@@ -214,6 +216,8 @@ Beacon/
 ├── emoji.js                    # Twemoji: единый вид эмодзи и общий пикер
 ├── color-picker.js             # Общий пикер цвета: поле оттенка, HEX, палитра, пипетка
 ├── firebase-config.js          # Конфигурация и инициализация Firebase
+├── push-config.js              # Публичный VAPID-ключ и базовый URL Push-API
+├── firebase-messaging-sw.js    # Service Worker для фоновых Web Push-уведомлений
 │
 ├── data/
 │   └── emoji.json              # Каталог пикера: эмодзи, названия, теги, категории
@@ -229,10 +233,30 @@ Beacon/
 │   ├── auth.js                 # Вход, регистрация, профиль, способы входа, удаление
 │   ├── chat.js                 # Чаты, сообщения, участники, права, опросы, поиск
 │   ├── calls.js                # Сигналинг звонков: /calls и /incoming_calls
+│   ├── push.js                 # Регистрация Service Worker, FCM-токены и отправка пушей
 │   ├── sessions.js             # Реестр активных сессий устройства
 │   ├── invites.js              # Инвайт-коды: создание, проверка, погашение
 │   ├── stats.js                # Загрузка данных статистики из Firebase
 │   └── stats-core.js           # Чистые вычисления статистики без Firebase и DOM
+│
+├── backend/                    # Rust Push-API (beacon-api) для отправки Web Push через FCM HTTP v1
+│   ├── Cargo.toml              # Зависимости: axum, tokio, reqwest, jsonwebtoken, serde
+│   └── src/
+│       └── main.rs             # HTTP-сервер, авторизация запросов и вызов FCM API
+│
+├── server-launcher/            # Минимальный запускатель backend на сервере (beacon-launcher)
+│   ├── Cargo.toml              # Конфигурация сборки лаунчера
+│   ├── config.example.yml      # Пример конфигурации запуска
+│   ├── .env.example            # Пример переменных окружения
+│   └── src/
+│       └── main.rs             # Логика запуска и контроля процесса
+│
+├── docs/
+│   └── web-push-deploy.md      # Инструкция по развёртыванию FCM, Cloudflare Tunnel и CI
+│
+├── .github/
+│   └── workflows/
+│       └── build-backend.yml   # GitHub Actions для сборки Rust-бэкенда
 │
 ├── dashboard/
 │   ├── index.html              # Страница статистики
@@ -243,7 +267,8 @@ Beacon/
 ├── structure-template.json     # Эталон схемы Realtime Database
 ├── version.json                # Текущая календарная версия статики
 ├── tools/
-│   └── version.mjs             # Проставляет `?v=` во все ссылки, не входит в сборку
+│   ├── version.mjs             # Проставляет `?v=` во все ссылки, не входит в сборку
+│   └── test-push.mjs           # Скрипт проверки отправки Web Push
 ├── RTDB-rules.json             # Правила базы (публикуются владельцем вручную)
 ├── icon.png                    # Иконка приложения
 ├── CNAME                       # Домен beacon.testylemonad.ru
@@ -475,6 +500,7 @@ dashboard.js ─────────► services/stats.js ──► services
 | `user_message_deletes/$uid/$chatId/$msgId` | «Удалено только у меня»                             |
 | `presence/$uid`                            | `{ online, lastSeen }`                              |
 | `user_settings/$uid`                       | Приватность, уведомления, режим администратора, скрытие промо, автообновление статистики |
+| `fcmTokens/$uid/$token`                    | FCM-токены устройств пользователя для Web Push      |
 | `user_statuses/$uid`                       | Статус рядом с именем: `{ kind, value, color, at, by }` |
 | `chat_statuses/$chatId`                    | Статус рядом с названием канала или группы          |
 | `user_reads/$uid/$chatId`                  | Докуда дочитано                                     |
@@ -639,8 +665,12 @@ node tools/version.mjs --check             # только проверить с�
 - **Нет вложений.** Сообщения текстовые: файлы, изображения, голосовые
   и видео не поддерживаются. Аватарки генерируются из буквы или эмодзи,
   а не загружаются.
-- **Нет push-уведомлений.** Приложение не просит разрешение на уведомления
-  и не работает как PWA.
+- **Web Push зависит от браузера, ОС и Push-API.** Уведомления приходят
+  через FCM и Service Worker (`firebase-messaging-sw.js`) только после
+  явного разрешения пользователя и при работающем Rust-бэкенде (`/backend`).
+  На iOS Safari для работы Web Push требуется добавить сайт на экран «Домой»,
+  в режиме экономии заряда ОС может задерживать фоновую доставку, а полноценного
+  офлайн-кеширования PWA в проекте нет.
 - **Сессии отзываются «мягко».** Клиентский Firebase SDK не умеет
   отзывать refresh-токены. Запись `revokedAt` видит другое устройство,
   и оно выходит из аккаунта при следующем подключении. Полный отзыв
