@@ -1,4 +1,4 @@
-import { notifyMessage } from './push.js?v=26.11.29.19';
+import { notifyMessage } from './push.js?v=26.12.01.01';
 /**
  * Beacon — сервис чатов, профилей и сообщений.
  *
@@ -70,7 +70,7 @@ import {
   runTransaction,
   increment,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { auth, db } from '../firebase-config.js?v=26.11.29.19';
+import { auth, db } from '../firebase-config.js?v=26.12.01.01';
 
 /** Сколько сообщений подгружать в историю чата (пагинация). */
 export const MESSAGES_PAGE_SIZE = 50;

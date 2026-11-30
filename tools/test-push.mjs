@@ -80,3 +80,21 @@ context.firebase.initializeApp = config => { workerConfig = config; };
 vm.runInNewContext(await readFile('firebase-messaging-sw.js', 'utf8'), { ...context });
 assert.equal(JSON.stringify(workerConfig, Object.keys(workerConfig).sort()), JSON.stringify(appConfig, Object.keys(appConfig).sort()));
 console.log('PASS: data.url, same-origin validation, tab reuse/fallback, Firebase config parity');
+
+// The new worker must not remain waiting behind an old open tab.
+let skipped = false;
+let claimed = false;
+context.self.skipWaiting = async () => { skipped = true; };
+context.self.clients = { claim: async () => { claimed = true; } };
+handlers.install({ waitUntil(p) { pending = p; } });
+await pending;
+handlers.activate({ waitUntil(p) { pending = p; } });
+await pending;
+assert.equal(skipped, true);
+assert.equal(claimed, true);
+const html = await readFile('index.html', 'utf8');
+assert.ok(!html.includes('Уведомления приходят, пока вкладка Beacon открыта.'));
+const pushSource = await readFile('services/push.js', 'utf8');
+assert.ok(pushSource.includes("updateViaCache: 'none'"));
+assert.ok(pushSource.includes('serviceWorkerRegistration: reg'));
+console.log('PASS: worker activation and notification copy regression');
