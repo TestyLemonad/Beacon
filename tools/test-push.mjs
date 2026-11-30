@@ -39,3 +39,44 @@ assert.equal(notifications.length, 1, 'logout must silence the worker');
 JSON.parse(await readFile('RTDB-rules.json', 'utf8'));
 JSON.parse(await readFile('structure-template.json', 'utf8'));
 console.log('PASS: worker ownership, logout, display, click, URL validation; JSON parsing');
+
+// Notification URL payload and existing-window navigation.
+owner = 'alice';
+await background({ data: { ...payload.data, title: 'Beacon test', url: '/?chat=from-url' } });
+const latest = notifications.at(-1);
+assert.equal(latest[0], 'Beacon test');
+assert.equal(latest[1].icon, '/icon.png');
+assert.equal(latest[1].body, 'Привет');
+assert.equal(latest[1].data.url, 'https://beacon.testylemonad.ru/?chat=from-url');
+const count = notifications.length;
+for (const url of ['https://evil.example/?chat=abc', '//evil.example/?chat=abc', 'javascript:alert(1)', '/admin?chat=abc', '/?chat=../bad']) {
+  await background({ data: { ...payload.data, url } });
+}
+assert.equal(notifications.length, count, 'unsafe push URLs must not display');
+let navigated;
+let focused = false;
+context.clients.matchAll = async () => [
+  { url: 'https://other.example/' },
+  { url: 'https://beacon.testylemonad.ru/', navigate: async url => {
+    navigated = url;
+    return { focus: async () => { focused = true; } };
+  } },
+];
+opened = null;
+handlers.notificationclick({ stopImmediatePropagation() {}, notification: { close() {}, data: latest[1].data }, waitUntil(p) { pending = p; } });
+await pending;
+assert.equal(navigated, latest[1].data.url);
+assert.equal(focused, true);
+assert.equal(opened, null, 'existing window is reused');
+context.clients.matchAll = async () => [{ url: 'https://beacon.testylemonad.ru/', navigate: async () => null }];
+handlers.notificationclick({ stopImmediatePropagation() {}, notification: { close() {}, data: latest[1].data }, waitUntil(p) { pending = p; } });
+await pending;
+assert.equal(opened, latest[1].data.url, 'closed tab falls back to a new window');
+// Keep the classic-worker Firebase configuration in sync with the ESM app.
+const configSource = await readFile('firebase-config.js', 'utf8');
+const appConfig = vm.runInNewContext('(' + configSource.match(/export const firebaseConfig = (\{[\s\S]*?\n\});/)[1] + ')');
+let workerConfig;
+context.firebase.initializeApp = config => { workerConfig = config; };
+vm.runInNewContext(await readFile('firebase-messaging-sw.js', 'utf8'), { ...context });
+assert.equal(JSON.stringify(workerConfig, Object.keys(workerConfig).sort()), JSON.stringify(appConfig, Object.keys(appConfig).sort()));
+console.log('PASS: data.url, same-origin validation, tab reuse/fallback, Firebase config parity');

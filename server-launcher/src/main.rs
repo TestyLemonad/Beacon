@@ -9,12 +9,16 @@ fn main() -> io::Result<()> {
             }
         }
     }
-    let token = env::var("CF_TUNNEL_TOKEN").map_err(|_| io::Error::other("CF_TUNNEL_TOKEN missing"))?;
+    for path in ["./config.yml", "./tunnel-credentials.json"] {
+        if let Err(e) = fs::File::open(path) {
+            eprintln!("Не удалось открыть {path}: {e}. Загрузите файл в /home/container перед запуском.");
+            return Err(e); }
+    }
     for path in ["./beacon-api", "./cloudflared"] {
         fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
     }
     let mut api = Command::new("./beacon-api").stdout(Stdio::inherit()).stderr(Stdio::inherit()).spawn()?;
-    let tunnel = Command::new("./cloudflared").args(["tunnel", "--no-autoupdate", "run", "--token", &token])
+    let tunnel = Command::new("./cloudflared").args(["tunnel", "--no-autoupdate", "--config", "./config.yml", "run"])
         .stdout(Stdio::inherit()).stderr(Stdio::inherit()).spawn();
     let mut tunnel = match tunnel {
         Ok(child) => child,

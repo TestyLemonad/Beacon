@@ -15,3 +15,8 @@ service-account.json
 **/target/
 /server-launcher/beacon-api
 /server-launcher/cloudflared
+
+# Locally managed Cloudflare Tunnel configuration and credentials
+config.yml
+tunnel-credentials.json
+/deploy-artifact/

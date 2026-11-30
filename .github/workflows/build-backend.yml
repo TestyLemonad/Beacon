@@ -1,9 +1,9 @@
 name: Build Beacon API
 on:
   push:
-    paths: ['backend/**', 'server-launcher/**', '.github/workflows/build-backend.yml']
+    paths: ['backend/**', 'server-launcher/**', 'firebase-messaging-sw.js', 'tools/test-push.mjs', '.github/workflows/build-backend.yml']
   pull_request:
-    paths: ['backend/**', 'server-launcher/**', '.github/workflows/build-backend.yml']
+    paths: ['backend/**', 'server-launcher/**', 'firebase-messaging-sw.js', 'tools/test-push.mjs', '.github/workflows/build-backend.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,10 +30,33 @@ jobs:
         run: |
           file backend/target/x86_64-unknown-linux-musl/release/beacon-api
           ! readelf -l backend/target/x86_64-unknown-linux-musl/release/beacon-api | grep INTERP
+      - name: Package API and latest official cloudflared
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p deploy-artifact
+          cp backend/target/x86_64-unknown-linux-musl/release/beacon-api deploy-artifact/beacon-api
+          release=$(gh api repos/cloudflare/cloudflared/releases/latest)
+          tag=$(jq -er '.tag_name' <<< "$release")
+          url=$(jq -er '.assets[] | select(.name == "cloudflared-linux-amd64") | .browser_download_url' <<< "$release")
+          [[ "$url" == https://github.com/cloudflare/cloudflared/releases/download/*/cloudflared-linux-amd64 ]]
+          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' "$url" -o deploy-artifact/cloudflared
+          digest=$(jq -r '.assets[] | select(.name == "cloudflared-linux-amd64") | .digest // empty' <<< "$release")
+          if [[ "$digest" == sha256:* ]]; then
+            echo "${digest#sha256:}  deploy-artifact/cloudflared" | sha256sum --check -
+          else
+            echo '::warning::Release has no SHA-256 asset digest; download authenticated by HTTPS only'
+          fi
+          chmod +x deploy-artifact/beacon-api deploy-artifact/cloudflared
+          deploy-artifact/cloudflared --version
+          printf 'cloudflared release: %s\nsource: %s\n' "$tag" "$url" > deploy-artifact/VERSIONS.txt
+          (cd deploy-artifact && sha256sum beacon-api cloudflared > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: beacon-api-linux-amd64
-          path: backend/target/x86_64-unknown-linux-musl/release/beacon-api
+          path: deploy-artifact/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:

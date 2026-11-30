@@ -1,14 +1,14 @@
-import * as Chat from '../services/chat.js?v=26.11.29.18';
-import * as Emoji from '../emoji.js?v=26.11.29.18';
-import { buildUnreadDivider, renderPinBar, selectChat } from './chat-view.js?v=26.11.29.18';
-import { dom } from './dom.js?v=26.11.29.18';
-import { openCommentsModal } from './extras.js?v=26.11.29.18';
-import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.11.29.18';
-import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.11.29.18';
-import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.11.29.18';
-import { state } from './state.js?v=26.11.29.18';
-import { renderMessageMarkdown } from './markdown.js?v=26.11.29.18';
-import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.11.29.18';
+import * as Chat from '../services/chat.js?v=26.11.29.19';
+import * as Emoji from '../emoji.js?v=26.11.29.19';
+import { buildUnreadDivider, renderPinBar, selectChat } from './chat-view.js?v=26.11.29.19';
+import { dom } from './dom.js?v=26.11.29.19';
+import { openCommentsModal } from './extras.js?v=26.11.29.19';
+import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.11.29.19';
+import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.11.29.19';
+import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.11.29.19';
+import { state } from './state.js?v=26.11.29.19';
+import { renderMessageMarkdown } from './markdown.js?v=26.11.29.19';
+import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.11.29.19';
 
 /**
  * Лента сообщений: рендер, опросы, просмотры, комментарии
