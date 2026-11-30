@@ -1,0 +1,7 @@
+tunnel: YOUR_TUNNEL_ID
+credentials-file: ./tunnel-credentials.json
+
+ingress:
+  - hostname: api.beacon.testylemonad.ru
+    service: http://127.0.0.1:28561
+  - service: http_status:404

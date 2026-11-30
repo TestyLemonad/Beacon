@@ -1,16 +1,16 @@
-import * as Chat from '../services/chat.js?v=26.11.29.18';
-import * as Emoji from '../emoji.js?v=26.11.29.18';
-import { setBlocked, setUserBanned } from './access.js?v=26.11.29.18';
-import { openTargetAdmin, refreshReservedNameCache } from './admin-target.js?v=26.11.29.18';
-import { openSettingsModal } from './chat-settings.js?v=26.11.29.18';
-import { closeActiveChat, updateChatStatus } from './chat-view.js?v=26.11.29.18';
-import { dom } from './dom.js?v=26.11.29.18';
-import { openStatsModal } from './extras.js?v=26.11.29.18';
-import { buildMessageText } from './messages.js?v=26.11.29.18';
-import { applyChatMute, isChatMuted } from './notifications.js?v=26.11.29.18';
-import { adminRightsOn, applyAliasHint, applyChatAvatar, applyProfileAvatar, applyStatus, chatItemStatus, createIcon, getChatTitle, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.11.29.18';
-import { state } from './state.js?v=26.11.29.18';
-import { createEl, toast } from './utils.js?v=26.11.29.18';
+import * as Chat from '../services/chat.js?v=26.11.29.19';
+import * as Emoji from '../emoji.js?v=26.11.29.19';
+import { setBlocked, setUserBanned } from './access.js?v=26.11.29.19';
+import { openTargetAdmin, refreshReservedNameCache } from './admin-target.js?v=26.11.29.19';
+import { openSettingsModal } from './chat-settings.js?v=26.11.29.19';
+import { closeActiveChat, updateChatStatus } from './chat-view.js?v=26.11.29.19';
+import { dom } from './dom.js?v=26.11.29.19';
+import { openStatsModal } from './extras.js?v=26.11.29.19';
+import { buildMessageText } from './messages.js?v=26.11.29.19';
+import { applyChatMute, isChatMuted } from './notifications.js?v=26.11.29.19';
+import { adminRightsOn, applyAliasHint, applyChatAvatar, applyProfileAvatar, applyStatus, chatItemStatus, createIcon, getChatTitle, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.11.29.19';
+import { state } from './state.js?v=26.11.29.19';
+import { createEl, toast } from './utils.js?v=26.11.29.19';
 
 /**
  * Всплывающее меню чата (клик по аватарке в шапке)
