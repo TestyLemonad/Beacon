@@ -1,3 +1,7 @@
+// Replace the previous version immediately; this worker does not cache app assets.
+self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
+self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+
 /* Classic worker: compat SDK works without a bundler. No notification payload:
    only this handler displays background notifications (avoids duplicates). */
 // Accept only the messenger's own root chat route, never arbitrary push URLs.

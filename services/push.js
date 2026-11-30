@@ -1,7 +1,7 @@
-import { app, auth, db } from '../firebase-config.js?v=26.11.29.19';
+import { app, auth, db } from '../firebase-config.js?v=26.12.01.01';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js';
 import { ref, set, remove, update } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { vapidKey, apiBaseUrl } from '../push-config.js?v=26.11.29.19';
+import { vapidKey, apiBaseUrl } from '../push-config.js?v=26.12.01.01';
 
 let sdkPromise;
 let registration;
@@ -13,8 +13,38 @@ const sdk = () => sdkPromise ||= import('https://www.gstatic.com/firebasejs/13.0
 const serialize = (fn) => (queue = queue.catch(() => {}).then(fn));
 
 async function worker() {
-  registration ||= await navigator.serviceWorker.register('/firebase-messaging-sw.js');
-  await navigator.serviceWorker.ready;
+  // Firebase's implicit registration used a different scope. Retire only that
+  // known FCM registration; never unregister unrelated application workers.
+  for (const old of await navigator.serviceWorker.getRegistrations()) {
+    const scope = new URL(old.scope);
+    const scripts = [old.active, old.waiting, old.installing].filter(Boolean);
+    if (scope.origin === location.origin && scope.pathname.replace(/\/$/, '') === '/firebase-cloud-messaging-push-scope'
+        && scripts.every(w => new URL(w.scriptURL).pathname === '/firebase-messaging-sw.js')) {
+      await old.unregister();
+    }
+  }
+  registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', {
+    scope: '/', updateViaCache: 'none',
+  });
+  await registration.update();
+  const next = registration.installing || registration.waiting;
+  if (next && next.state !== 'activated') {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => finish(new Error('Обновление Web Push не завершилось. Повторите подключение.')), 15000);
+      function finish(error) {
+        clearTimeout(timer);
+        next.removeEventListener('statechange', changed);
+        error ? reject(error) : resolve();
+      }
+      function changed() {
+        if (next.state === 'activated') finish();
+        else if (next.state === 'redundant') finish(new Error('Не удалось активировать Web Push'));
+      }
+      next.addEventListener('statechange', changed);
+      changed();
+    });
+  }
+  if (!registration.active) throw new Error('Web Push ещё не активирован');
   return registration;
 }
 

@@ -1,12 +1,12 @@
-import * as Chat from '../services/chat.js?v=26.11.29.19';
-import * as ColorPicker from '../color-picker.js?v=26.11.29.19';
-import { refreshReservedNameCache } from './admin-target.js?v=26.11.29.19';
-import { avatarDraft, draftAvatar, initAvatarEditor } from './avatar-editor.js?v=26.11.29.19';
-import { renderChatList } from './chat-list.js?v=26.11.29.19';
-import { dom } from './dom.js?v=26.11.29.19';
-import { adminRightsOn, aliasesForTarget, applyAliasHint, updateSidebarUser, userStatusFor } from './profile-view.js?v=26.11.29.19';
-import { state } from './state.js?v=26.11.29.19';
-import { toast } from './utils.js?v=26.11.29.19';
+import * as Chat from '../services/chat.js?v=26.12.01.01';
+import * as ColorPicker from '../color-picker.js?v=26.12.01.01';
+import { refreshReservedNameCache } from './admin-target.js?v=26.12.01.01';
+import { avatarDraft, draftAvatar, initAvatarEditor } from './avatar-editor.js?v=26.12.01.01';
+import { renderChatList } from './chat-list.js?v=26.12.01.01';
+import { dom } from './dom.js?v=26.12.01.01';
+import { adminRightsOn, aliasesForTarget, applyAliasHint, updateSidebarUser, userStatusFor } from './profile-view.js?v=26.12.01.01';
+import { state } from './state.js?v=26.12.01.01';
+import { toast } from './utils.js?v=26.12.01.01';
 
 /**
  * Модальное окно профиля и сохранение профиля
