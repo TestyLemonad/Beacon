@@ -10,6 +10,9 @@ use uuid::Uuid;
 
 const MAX_FILE_SIZE: u64 = 52_428_800; // 50 MiB
 const PRESIGN_EXPIRY_SECS: u32 = 300; // 5 minutes
+// CORS Origin is the Beacon website even when the API is served through Tuna.
+const DEFAULT_ALLOWED_ORIGINS: &str =
+    "https://beacon.testylemonad.ru,https://testylemonad.ru";
 
 type Error = (StatusCode, &'static str);
 type Result<T> = std::result::Result<T, Error>;
@@ -387,13 +390,22 @@ fn init_s3() -> std::result::Result<Option<Box<Bucket>>, Box<dyn std::error::Err
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     dotenvy::dotenv().ok();
+    // The .env file is shared with the launcher, but the Tuna credential is not
+    // needed by this process. Remove it before the API begins handling requests.
+    env::remove_var("TUNA_API_KEY");
+    env::remove_var("TUNA_TOKEN");
     let raw = env::var("FIREBASE_SERVICE_ACCOUNT_JSON").or_else(|_| std::fs::read_to_string(env::var("FIREBASE_SERVICE_ACCOUNT_PATH").unwrap_or("./service-account.json".into())))?;
     let account: Account = serde_json::from_str(&raw)?;
     let project = env::var("FIREBASE_PROJECT_ID").unwrap_or("testy-beacon".into());
     if account.project_id != project { return Err("Service account project mismatch".into()); }
     let database = env::var("FIREBASE_DATABASE_URL")?.trim_end_matches('/').to_owned();
     if !database.starts_with("https://") { return Err("Database must use HTTPS".into()); }
-    let origins: Vec<HeaderValue> = env::var("ALLOWED_ORIGINS")?.split(',').map(|s| s.trim().parse()).collect::<std::result::Result<_, _>>()?;
+    let allowed_origins = env::var("ALLOWED_ORIGINS")
+        .unwrap_or_else(|_| DEFAULT_ALLOWED_ORIGINS.to_owned());
+    let origins: Vec<HeaderValue> = allowed_origins
+        .split(',')
+        .map(|origin| origin.trim().parse())
+        .collect::<std::result::Result<_, _>>()?;
     let key = EncodingKey::from_rsa_pem(account.private_key.as_bytes())?;
     let s3 = init_s3()?;
     let policy_path = PathBuf::from(env::var("MEDIA_POLICY_PATH").unwrap_or_else(|_| "./media-policy.json".into()));
@@ -424,6 +436,14 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn cors_defaults_allow_both_beacon_origins() {
+        let origins: Vec<HeaderValue> = DEFAULT_ALLOWED_ORIGINS
+            .split(',')
+            .map(|origin| origin.parse().unwrap())
+            .collect();
+        assert!(origins.contains(&HeaderValue::from_static("https://beacon.testylemonad.ru")));
+        assert!(origins.contains(&HeaderValue::from_static("https://testylemonad.ru")));
+    }
     #[test] fn ids_reject_paths() { for id in ["", "../users", "a.b", "a/b", "a?x"] { assert!(!valid_id(id)); } assert!(valid_id("-abc_123")); }
     #[test] fn membership_requires_true() { let c = json!({"users":{"a":true,"b":false},"owner":"c"}); assert!(member(&c,"a")); assert!(member(&c,"c")); assert!(!member(&c,"b")); }
     #[test] fn utc_dates_match() {

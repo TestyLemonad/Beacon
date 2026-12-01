@@ -1,4 +1,4 @@
-# Web Push: Firebase → Rust → Cloudflare Tunnel
+# Web Push: Firebase → Rust → Tuna
 
 ## Что изменилось
 
@@ -20,105 +20,85 @@ API получает **`{ "chatId": "…", "messageId": "…" }`**, а не пр
 8. Другого основного `sw.js` в проекте нет. `services/push.js` регистрирует `/firebase-messaging-sw.js` с корневой областью видимости и передаёт именно эту регистрацию в `getToken({ serviceWorkerRegistration })`. Не регистрируйте второй worker на `/`. Воркер инициализирует Firebase `testy-beacon`, показывает data-only FCM с заголовком, текстом, `/icon.png` и `notification.data.url`. URL берётся из `data.url` либо строится из `chatId`; разрешён только маршрут `/?chat=…` того же origin. При клике он переходит в чат в существующей вкладке и фокусирует её, либо открывает новую. Проверка владельца `uid` сохранена, чтобы после выхода не показывать пуши прежнего аккаунта.
 9. После изменения VAPID выполните `node tools/version.mjs` и выложите статику, включая новые JS-файлы и worker **в корень сайта**. `/firebase-messaging-sw.js` должен возвращать JS, не HTML/404/редирект. Worker обновляется браузером отдельно от версии модулей.
 
-## 2. DNS в SpaceWeb: важное ограничение
+## 2. Tuna: аккаунт, бесплатный постоянный адрес и ключ
 
-**На обычном Free/Pro тарифе Cloudflare нельзя просто добавить независимую зону `api.beacon.testylemonad.ru` и делегировать её двумя выдуманными NS.** Отдельная дочерняя зона (Subdomain Setup) обычно требует Enterprise; доступность проверяется в вашем аккаунте Cloudflare.
+1. Зарегистрируйтесь в [личном кабинете Tuna](https://my.tuna.am/). Входящий порт на SatxCloud открывать не нужно: клиент Tuna устанавливает исходящее соединение.
+2. Откройте в кабинете раздел **Domains**. Бесплатный адрес помечен **Free**; каждому аккаунту выдаётся один постоянный поддомен со случайным именем, например `brave-otter-4821`. Имя нельзя выбрать или поменять, но оно остаётся за аккаунтом бесплатно. В этом проекте используется зона `ru.tuna.am`, например `brave-otter-4821.ru.tuna.am`.
+3. Откройте [API keys](https://my.tuna.am/api_keys?lang=en) и создайте отдельный ключ для SatxCloud. Выберите шаблон **For tunnels** или включите разрешение **Run tunnels** (`tunnels:connect`). Скопируйте ключ вида `tak_…` в секретное хранилище SatxCloud; не добавляйте его в Git.
+4. Важно: актуальный Tuna CLI использует **`TUNA_API_KEY`**. Старые `tt_…` токены, `TUNA_TOKEN`, `--token` и `tuna config save-token` ещё поддерживаются, но уже помечены устаревшими. Для серверной установки ниже используется текущий API key через окружение — он не попадает в аргументы процесса и историю shell.
 
-### Рекомендуемый путь: вся DNS-зона в Cloudflare
+Синтаксис постоянного адреса проверен по [официальной документации HTTP-туннеля](https://tuna.am/en/docs/tunnels/http/): `tuna http 28561 --subdomain=brave-otter-4821`. Бесплатный адрес уже привязан к аккаунту; платная подписка для этого одного постоянного адреса не нужна.
 
-1. Добавьте **`testylemonad.ru`** в Cloudflare. Сначала скопируйте существующие DNS-записи (особенно MX, SPF, DKIM, DMARC, GitHub Pages/Beacon и остальные поддомены).
-2. Cloudflare выдаст **две конкретные NS-записи для вашей зоны**. В SpaceWeb в управлении доменом измените авторитетные NS всего `testylemonad.ru` на эти два значения. Здесь нельзя заранее назвать правильные имена. Это изменение серверов имён у регистратора, не добавление NS к имени `api.beacon`.
-3. При включённом DNSSEC сначала согласуйте снятие старой DS-записи с регистратором, затем после активации зоны включите DNSSEC Cloudflare и опубликуйте новую DS. Иначе возможен SERVFAIL.
-4. Хостинг сайта/почты остаётся прежним, меняется только DNS. Дождитесь статуса Active. Существующий Beacon не нужно переносить на другой веб-сервер.
+## 3. Запуск Rust API через Tuna
 
-### Если доступен Enterprise Subdomain Setup
+В `server-launcher` больше не нужен YAML-конфиг Cloudflare или JSON credentials. Артефакт Actions содержит заранее собранные `beacon-api`, `beacon-launcher` и официальный клиент `tuna`. Лаунчер читает `.env`, запускает API на `127.0.0.1:PORT`, затем выполняет эквивалент:
 
-Добавьте дочернюю зону **`api.beacon.testylemonad.ru`** в Cloudflare. В родительской зоне на SpaceWeb создайте **NS** с именем **`api.beacon`** (или полным FQDN, если панель требует), по одной записи на каждый NS, выданный Cloudflare. Уберите конфликтующие A/AAAA/CNAME на самом делегированном имени; изменения делать только после проверки плана миграции. Если делегирована вместо этого зона `beacon.testylemonad.ru`, NS-имя будет `beacon`, а записи существующего сайта необходимо перенести в дочернюю зону.
+```sh
+tuna http 28561 --subdomain="$TUNA_SUBDOMAIN" --inspect=false
+```
 
-Если перенос всей зоны неприемлем и Enterprise нет, нужен другой домен в Cloudflare; поменяйте `apiBaseUrl` во фронтенде. Обычный CNAME на tunnel UUID без зоны/сертификата Cloudflare не заменяет эту настройку.
+`TUNA_API_KEY` передаётся клиенту только как переменная окружения. `--inspect=false` отключает инспектор Tuna, который хранит историю запросов в RAM (до 256 МБ), а `TUNA_TUI=0` оставляет обычный режим логов. Не добавляйте `--cors`: CORS и preflight-запросы должны обрабатываться Rust API с точным allowlist, а не wildcard-ответом туннеля.
 
-## 3. Cloudflare Tunnel: локальный конфиг и credentials JSON
+## 4. Сборка и артефакт GitHub Actions
 
-Используется **locally managed tunnel**, уже созданный командой `cloudflared tunnel create beacon-api`. Создавать второй туннель или получать dashboard token не нужно; `CF_TUNNEL_TOKEN` больше не используется.
+1. Push изменений backend, лаунчера или workflow запускает **Build Beacon API**. CI выполняет JavaScript/Rust-проверки и собирает API и существующий микро-лаунчер под `x86_64-unknown-linux-musl`.
+2. CI скачивает актуальный `tuna_linux_amd64.tar.gz` из официального канала Tuna (`releases.tuna.am`), проверяет подпись архива официальным GPG-ключом и добавляет исполняемый файл `tuna`. На сервере ничего скачивать или собирать не требуется.
+3. Скачайте Actions → успешный запуск → Artifacts → **beacon-api-linux-amd64**. В ZIP лежат `beacon-api`, `beacon-launcher`, `tuna`, `VERSIONS.txt` и `SHA256SUMS`. Архив `cargo-lockfiles` содержит lock-файлы для сохранения в Git, если их раньше не было.
 
-1. На Windows найдите файл `C:\Users\<user>\.cloudflared\<TUNNEL_ID>.json`. Сделайте копию с именем **`tunnel-credentials.json`**. Tunnel ID можно посмотреть через `cloudflared tunnel list` на машине, где выполнен login. JSON не редактируйте и не публикуйте.
-2. Скопируйте `server-launcher/config.example.yml` в **`config.yml`**, замените `YOUR_TUNNEL_ID` на UUID существующего туннеля. `credentials-file: ./tunnel-credentials.json` указывает на переименованный файл; оба файла должны лежать в `/home/container`.
-3. На машине с авторизацией Cloudflare выполните:
-   ```sh
-   cloudflared tunnel route dns YOUR_TUNNEL_ID api.beacon.testylemonad.ru
-   ```
-   Команда создаёт DNS-маршрут на `<TUNNEL_ID>.cfargotunnel.com` в доступной зоне Cloudflare. Уберите конфликтующий A/AAAA/CNAME только после проверки. Это **не заменяет делегирование зоны**, описанное выше. Для управления DNS на локальной машине может требоваться `cert.pem` от `cloudflared tunnel login`; на сервер его **не загружайте** — runtime использует только tunnel credentials JSON.
-4. Маршрутизация задаётся локальным `config.yml`, не dashboard Published application routes:
-   ```yaml
-   tunnel: YOUR_TUNNEL_ID
-   credentials-file: ./tunnel-credentials.json
+## 5. Развёртывание на SatxCloud
 
-   ingress:
-     - hostname: api.beacon.testylemonad.ru
-       service: http://127.0.0.1:28561
-     - service: http_status:404
-   ```
-   Последнее правило обязательно: неизвестный hostname получает 404. TLS снаружи завершает Cloudflare; локальный origin использует HTTP.
-5. Лаунчер запускает из `/home/container`:
-   ```sh
-   ./cloudflared tunnel --no-autoupdate --config ./config.yml run
-   ```
-   До запуска обоих процессов он проверяет открытие `config.yml` и `tunnel-credentials.json`, а при отсутствии/недоступности файла выводит его имя и инструкцию в консоль. Синтаксис YAML и соответствие UUID проверяет cloudflared; при необходимости выполните `./cloudflared tunnel --config ./config.yml ingress validate` перед Start.
-6. Не закрывайте hostname интерактивным Cloudflare Access login и не ставьте JS challenge на `/api/notify`/OPTIONS: браузер использует Firebase Bearer.
-7. Входящие порты не нужны. Разрешите исходящие DNS, HTTPS к Google/RTDB и UDP/TCP 7844 для cloudflared. Если QUIC заблокирован, задайте `TUNNEL_TRANSPORT_PROTOCOL=http2` в окружении или `.env`, проверьте TCP 7844 у провайдера.
-
-## 4. Сборка в GitHub Actions
-
-1. Сохраните изменения коммитом **в рабочую ветку** `arena/e094a4eb-beacon` и отправьте только её.
-2. Push изменений backend/workflow запускает **Build Beacon API**. Для ручного Run workflow файл обычно должен сначала присутствовать в default branch; до принятия PR используйте push-триггер рабочей ветки.
-3. CI запускает Rust unit tests, проверяет лаунчер, собирает `cross` для **x86_64-unknown-linux-musl**, проверяет отсутствие ELF-интерпретатора. Системного OpenSSL нет.
-4. Actions → нужный успешный запуск → Artifacts → **beacon-api-linux-amd64**. Скачайте **один ZIP**, в его корне находятся **beacon-api** и **cloudflared**, а также `VERSIONS.txt` и `SHA256SUMS`. Извлеките оба бинарника; ZIP вместо них не загружайте.
-5. Локальный Rust здесь отсутствует и не устанавливался, бинарник локально не компилировался. Пока нет Cargo.lock, workflow генерирует lockfiles в CI и сохраняет отдельным artifact `cargo-lockfiles`. Для воспроизводимых следующих сборок сохраните эти lockfiles в соответствующие каталоги репозитория; уже существующие lockfiles workflow сохраняет. Release-команда использует `--locked`.
-6. Workflow автоматически получает последний официальный стабильный релиз `cloudflare/cloudflared`, скачивает **cloudflared-linux-amd64** из GitHub Releases, переименовывает в `cloudflared` и выдаёт `+x`. Если GitHub предоставляет digest ассета, CI проверяет SHA-256; при его отсутствии выводит предупреждение. Версия и URL записаны в `VERSIONS.txt`, контрольные суммы обоих файлов — в `SHA256SUMS`. Сохраните архив для отката: latest может измениться в следующем запуске. Бинарники не коммитятся в Git. Права исполнения в ZIP могут не сохраниться — лаунчер повторно устанавливает 755.
-
-## 5. Что загрузить в `/home/container`
-
-Загрузите **содержимое** `server-launcher/`, не сам каталог:
+Загрузите содержимое основного артефакта в `/home/container`:
 
 ```
 /home/container/
-  Cargo.toml                 # именно от server-launcher, без зависимостей!
-  src/main.rs                # микро-лаунчер из server-launcher
-  .env                       # по server-launcher/.env.example, без tunnel token
-  config.yml                 # по config.example.yml, с реальным Tunnel ID
-  tunnel-credentials.json    # переименованный <TUNNEL_ID>.json с Windows
+  beacon-api                 # Rust API, linux-amd64 musl
+  beacon-launcher            # маленький запускатель, также собран в CI
+  tuna                       # официальный Linux amd64 клиент Tuna
+  .env                       # секреты и настройки, права доступа ограничены
   service-account.json       # секрет Firebase
-  beacon-api                 # из Actions, Linux amd64 musl
-  cloudflared                # из того же артефакта Actions
+  media-policy.json          # необязательно: политика загрузки медиа
 ```
 
-`config.yml` и `tunnel-credentials.json` исключены из Git. Храните credentials только на доверенном сервере, не отправляйте в чат/PR. Удалите старый `CF_TUNNEL_TOKEN` из `.env` и окружения панели.
+В `.env` укажите значения из `server-launcher/.env.example`. Обязательные новые строки:
 
-В `.env` оставьте HOST=127.0.0.1, PORT=28561. Проверьте ALLOWED_ORIGINS: реальный сайт **https://beacon.testylemonad.ru** уже добавлен (в исходном задании домен был пропущен и повторён другой). Допустимы origin без завершающего `/`. Удалите localhost из production, если не нужен.
+```dotenv
+TUNA_API_KEY=tak_ваш_ключ_с_правом_Run_tunnels
+TUNA_SUBDOMAIN=имя-из-раздела-Domains
+```
 
-Лаунчер читает простые строки `KEY=value`, полнострочные комментарии и внешние кавычки; без `export`, подстановок, inline-комментариев и многострочных значений. Ключ JSON предпочтительно хранить файлом. Альтернатива — однострочный `FIREBASE_SERVICE_ACCOUNT_JSON` в защищённом окружении панели. Права секретов рекомендуется `600` (через SFTP/панель); исполняемые файлы получают `755` автоматически.
+В `TUNA_SUBDOMAIN` указывается только метка (например `brave-otter-4821`), **без** `.ru.tuna.am`. Оставьте `HOST=127.0.0.1`, `PORT=28561` и `ALLOWED_ORIGINS=https://beacon.testylemonad.ru,https://testylemonad.ru`; для локальной разработки допустимо добавить `http://localhost:8000`, но на production он не нужен. Остальные Firebase/S3 переменные остаются прежними. Предпочтительно хранить файл с правами `600` или задавать секреты через защищённые переменные панели.
 
-Нажмите **Start**, команда остаётся `cargo run --release`. Компилируется только микро-лаунчер на std, не `/backend`. Образы сервера должны содержать Rust/Cargo и системный linker для этого маленького проекта. Оба процесса наследуют stdout/stderr. При выходе любого дочернего процесса лаунчер завершает второй и выходит с ошибкой; настройте restart policy панели. Stop должен останавливать **весь контейнер/process group**, не только процесс cargo (std-лаунчер не реализует Unix signal forwarding).
+В панели SatxCloud установите команду запуска **`./beacon-launcher`**. Если распаковщик не сохранил execute-бит у самого лаунчера, один раз выставьте для `beacon-launcher` права `755` через консоль/файловую панель; сам лаунчер повторно выставляет `755` для API и `tuna`. Не используйте `cargo run --release`: бинарники Rust и Tuna уже собраны в CI, на сервере не нужна сборка, Rust toolchain или установщик. Лаунчер наследует логи и завершает второй процесс при выходе одного из них. Для контейнера оставьте restart policy.
+
+После проверки нового адреса удалите с сервера старые `cloudflared`, `config.yml` и `tunnel-credentials.json`. Удалите из панели и `.env` всё, что относится к прежнему туннелю: `CF_TUNNEL_TOKEN`, `TUNNEL_TRANSPORT_PROTOCOL` и другие `CLOUDFLARED_*` переменные, если они были заданы. Старый `TUNA_TOKEN` тоже не оставляйте: используйте `TUNA_API_KEY`.
+
+Во фронтенде базовый адрес один раз задаётся в `push-config.js`. После получения адреса замените `replace-me` на значение `TUNA_SUBDOMAIN`, например:
+
+```js
+export const apiBaseUrl = 'https://brave-otter-4821.ru.tuna.am';
+```
+
+`services/push.js` и `services/media.js` уже читают `apiBaseUrl` из этого конфига, поэтому отдельные URL менять не требуется. После изменения опубликуйте новую статику. CORS origin остаётся доменом сайта (`beacon.testylemonad.ru` или `testylemonad.ru`), а не доменом Tuna: браузер отправляет Origin сайта, даже если API находится на `*.ru.tuna.am`.
 
 ## 6. Проверка по шагам (на временных аккаунтах/чатах)
 
-1. В консоли хостинга проверьте `Beacon API listening on 127.0.0.1:28561` и подключение cloudflared.
-2. На сервере: `curl -i http://127.0.0.1:28561/health`. Снаружи: `curl -i https://api.beacon.testylemonad.ru/health`. Ожидается 200 и `{"status":"ok"}`. Health проверяет HTTP/туннель, **не** валидность OAuth/IAM.
-3. Проверьте CORS:
+1. В консоли SatxCloud проверьте `Beacon API listening on 127.0.0.1:28561` и старт Tuna без ошибок авторизации/поддомена.
+2. На сервере проверьте `curl -i http://127.0.0.1:28561/health`. Снаружи замените placeholder на метку из кабинета и проверьте `curl -i "https://<ваш-поддомен>.ru.tuna.am/health"`. Ожидается 200 и `{"status":"ok"}`.
+3. Проверьте CORS/preflight (подставьте реальное имя из кабинета):
    ```sh
-   curl -i -X OPTIONS https://api.beacon.testylemonad.ru/api/notify \
+   curl -i -X OPTIONS "https://<ваш-поддомен>.ru.tuna.am/api/notify" \
      -H 'Origin: https://beacon.testylemonad.ru' \
      -H 'Access-Control-Request-Method: POST' \
      -H 'Access-Control-Request-Headers: authorization,content-type'
    ```
-   Ожидается allow-origin с точным origin. Неизвестный origin не должен получить разрешающий заголовок (CORS не заменяет Auth).
-4. POST `{ "chatId": "test", "messageId": "test" }` без Authorization должен дать 401. Поддельный, просроченный JWT, другой aud/iss — тоже 401; корректный JWT, но чужое сообщение/чат — 403. Не копируйте реальные ID tokens в отчёты.
+   В ответе должен быть `Access-Control-Allow-Origin: https://beacon.testylemonad.ru`. Повторите с `https://testylemonad.ru`; неизвестный Origin не должен получать разрешающий заголовок. `OPTIONS` обрабатывает Rust API, поскольку флаг Tuna `--cors` не включён.
+4. POST `{ "chatId": "test", "messageId": "test" }` без Authorization должен дать 401. Поддельный, просроченный JWT или другой `aud`/`iss` — тоже 401; корректный JWT, но чужое сообщение/чат — 403. Не копируйте реальные ID tokens в отчёты.
 5. Два тестовых аккаунта A/B в двух профилях браузера. B → Настройки → Уведомления → Включить/Разрешить. В DevTools проверьте активный worker и отсутствие ошибок Firebase. В RTDB у B появляется `/fcmTokens/B/<hash>`.
 6. Через Rules Playground / Emulator проверьте: B читает/пишет свои токены; A не может читать/писать B; неавторизованный пользователь тоже. Чтение всего `/fcmTokens` запрещено. Старое публичное `/users` не содержит токенов. JSON-парсинг файла сам по себе не проверяет семантику правил.
 7. B открывает и фокусирует тестовый чат, A отправляет сообщение: push на это устройство не показывается. B сворачивает/закрывает вкладку, A отправляет другое сообщение: приходит push; клик открывает тот же чат. Если вкладка была аварийно закрыта сразу после heartbeat, дождитесь 90 секунд. На iOS Web Push требует поддерживаемую версию и установленный Home Screen web app; обычной вкладки недостаточно. Поддержка iOS/PWA отдельно не добавлялась.
 8. Проверьте выключение общего переключателя, private/group/channel, mute, preview off (только «Новое сообщение»), sound off, блокировку отправителя. При штатном выходе токен этого браузера удаляется; worker перестаёт показывать сообщения прежнего аккаунта. Проверьте смену аккаунта и несколько вкладок.
 9. В Network A найдите `/api/notify`: успешный ответ `{sent,failed}`. HTTP 200 с `failed > 0` — частичная ошибка, не успех всех получателей. Повтор одного messageId → duplicate. Удаление UNREGISTERED проверяйте только с настоящим отозванным токеном тестового устройства (произвольная строка обычно даёт INVALID_ARGUMENT и **не** удаляется).
-10. Измерьте память **после прогрева TLS/JWKS/OAuth и серии уведомлений**, например `ps -o pid,rss,comm -C beacon-api -C cloudflared`, а также память контейнера через панель/cgroup. RSS <25 МБ у API — целевой ориентир, **не подтверждённый замером результат**; общий лимит 400 МБ включает cloudflared, cargo/лаунчер и остальные процессы.
+10. Измерьте память после прогрева TLS/JWKS/OAuth и серии уведомлений, например `ps -o pid,rss,comm -C beacon-api -C tuna`, а также cgroup/container memory в панели. Отключённый inspector не резервирует собственный буфер истории. Фактический RSS зависит от трафика и окружения; проверьте суммарный лимит 400 МБ на сервере.
 11. После теста удалите только созданные тестовые чаты, сообщения, профили/токены и связанные индексы. Живые данные не трогать.
 
 ## Ограничения первой версии
@@ -130,7 +110,7 @@ API получает **`{ "chatId": "…", "messageId": "…" }`**, а не пр
 - JWKS кешируется по Cache-Control (30–3600 сек); неизвестный kid отклоняется до следующего обновления, чтобы не позволять атакующим форсировать загрузку ключей.
 - Фокус хранится на FCM-токен устройства, а не на вкладку: несколько вкладок могут перезаписывать heartbeat. Максимальный срок устаревания — 90 секунд. Для строгой мультивкладочной координации потребуется отдельная модель сессий.
 - TTL FCM 5 минут. Настройки проверяются при отправке: уже поставленный в FCM push не отзывается последующим mute.
-- Медиа/S3 не менялись. OAuth/JWKS/FCM с настоящими ключами, Cloudflare DNS/Tunnel, публикация Rules и RSS требуют ручной проверки на вашей инфраструктуре.
+- Медиа/S3 не менялись. OAuth/JWKS/FCM с настоящими ключами, домен и авторизация Tuna, публикация Rules и фактический RSS требуют ручной проверки на вашей инфраструктуре.
 
 ## Локальные проверки без Rust-сборки
 
@@ -140,7 +120,7 @@ node tools/version.mjs --check
 node --input-type=module --check < services/push.js
 ```
 
-Rust unit tests исполняются в CI, не на контейнерном хостинге. Ни сервисный аккаунт, ни credentials туннеля не нужны для unit tests.
+Rust unit tests исполняются в CI, не на контейнерном хостинге. Ни сервисный аккаунт, ни API key Tuna не нужны для unit tests.
 
 ## Обновление ранее установленного воркера
 
