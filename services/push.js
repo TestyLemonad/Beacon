@@ -1,7 +1,7 @@
-import { app, auth, db } from '../firebase-config.js?v=26.12.01.06';
+import { app, auth, db } from '../firebase-config.js?v=26.12.01.07';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js';
 import { ref, set, remove, update } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { vapidKey, apiBaseUrl } from '../push-config.js?v=26.12.01.06';
+import { vapidKey, apiBaseUrl } from '../push-config.js?v=26.12.01.07';
 
 let sdkPromise;
 let registration;

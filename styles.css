@@ -5105,6 +5105,46 @@ html[data-theme='light'] .call-stage:not(.mode-video) {
   font-weight: 500;
 }
 
+.bubble.bubble-media {
+  position: relative;
+  width: fit-content;
+  max-width: min(380px, 76vw);
+  padding: 4px;
+  gap: 0;
+}
+.bubble.bubble-media .bubble-sender,
+.bubble.bubble-media .bubble-reply,
+.bubble.bubble-media .bubble-forward,
+.bubble.bubble-media .bubble-saved {
+  margin: 2px 6px 4px;
+}
+.bubble.bubble-media .bubble-text {
+  padding: 6px 8px 2px;
+}
+.bubble.bubble-media:not(.bubble-media-only) .bubble-meta {
+  padding: 0 8px 4px;
+}
+.bubble.bubble-media.bubble-media-only .bubble-attachment {
+  margin-bottom: 0;
+}
+.bubble.bubble-media.bubble-media-only .bubble-meta {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  margin: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.56);
+  color: #fff;
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+.bubble.bubble-media.bubble-media-only .bubble-meta .bubble-ticks,
+.bubble.bubble-media.bubble-media-only .bubble-meta .bubble-views,
+.bubble.bubble-media.bubble-media-only .bubble-meta .bubble-edited {
+  color: rgba(255, 255, 255, 0.92);
+}
+
 .bubble-attachment {
   margin-bottom: 6px;
 }
@@ -5113,21 +5153,23 @@ html[data-theme='light'] .call-stage:not(.mode-video) {
 }
 .attachment-image-btn {
   display: block;
+  width: fit-content;
+  max-width: 100%;
   padding: 0;
   border: 0;
   background: transparent;
   cursor: zoom-in;
-  border-radius: 10px;
+  border-radius: 12px;
   overflow: hidden;
-  max-width: 100%;
+  line-height: 0;
 }
 .attachment-image {
   display: block;
-  max-width: min(320px, 100%);
-  max-height: 360px;
+  max-width: 100%;
+  max-height: 420px;
   width: auto;
   height: auto;
-  border-radius: 10px;
+  border-radius: 12px;
   object-fit: cover;
 }
 .attachment-audio audio {
