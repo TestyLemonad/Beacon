@@ -1,4 +1,4 @@
-use axum::{body::{to_bytes, Body}, extract::{DefaultBodyLimit, Query, State}, http::{header, HeaderMap, HeaderValue, Method, StatusCode}, routing::{get, post, put}, Json, Router};
+use axum::{body::{to_bytes, Body}, extract::{DefaultBodyLimit, Query, State}, http::{header, HeaderMap, HeaderValue, Method, StatusCode}, routing::{get, post}, Json, Router};
 use jsonwebtoken::{decode, decode_header, encode, jwk::JwkSet, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use s3::{creds::Credentials, Bucket, Region};
 use serde::Deserialize;
@@ -453,7 +453,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
         .route("/api/notify", post(notify).layer(DefaultBodyLimit::max(4096)))
         .route("/api/presign-upload", post(presign_upload).layer(DefaultBodyLimit::max(4096)))
-        .route("/api/upload", put(upload_file).layer(DefaultBodyLimit::disable()))
+        .route("/api/upload", post(upload_file).put(upload_file).layer(DefaultBodyLimit::disable()))
         .layer(CorsLayer::new().allow_origin(origins).allow_methods([Method::GET, Method::POST, Method::PUT]).allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]))
         .with_state(s);
     let address = format!("{}:{}", env::var("HOST").unwrap_or("127.0.0.1".into()), env::var("PORT").unwrap_or("28561".into()));

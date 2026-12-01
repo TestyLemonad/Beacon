@@ -1,6 +1,6 @@
-import { auth } from '../firebase-config.js?v=26.12.01.03';
-import { apiBaseUrl } from '../push-config.js?v=26.12.01.03';
-import { storageBaseUrls, MAX_ATTACHMENT_SIZE } from '../media-config.js?v=26.12.01.03';
+import { auth } from '../firebase-config.js?v=26.12.01.04';
+import { apiBaseUrl } from '../push-config.js?v=26.12.01.04';
+import { storageBaseUrls, MAX_ATTACHMENT_SIZE } from '../media-config.js?v=26.12.01.04';
 
 const BLOCKED_EXTENSIONS = new Set([
   'exe', 'bat', 'cmd', 'com', 'msi', 'sh', 'bash', 'ps1', 'vbs',
@@ -123,10 +123,11 @@ export async function uploadAttachment(chatId, file, { compress = true, onProgre
   });
   const uploadEndpoint = `${apiBaseUrl}/api/upload?${params.toString()}`;
 
-  // Стриминговый PUT через beacon-api -> Cloud.ru с отслеживанием прогресса через XMLHttpRequest.
+  // Загрузка через beacon-api -> Cloud.ru с отслеживанием прогресса через XMLHttpRequest.
   const { path, storage } = await new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('PUT', uploadEndpoint, true);
+    xhr.open('POST', uploadEndpoint, true);
+    xhr.timeout = 90000;
     xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
     xhr.setRequestHeader('Content-Type', contentType);
     xhr.upload.onprogress = (event) => {
