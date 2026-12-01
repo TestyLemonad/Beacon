@@ -14,7 +14,6 @@ auya-beacon.user.js
 service-account.json
 **/target/
 /server-launcher/beacon-api
-/server-launcher/beacon-launcher
 /server-launcher/tuna
 
 # Optional local Tuna traffic policy; the launcher needs no tunnel config file
