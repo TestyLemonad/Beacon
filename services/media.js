@@ -1,12 +1,34 @@
-import { auth } from '../firebase-config.js?v=26.12.01.07';
-import { apiBaseUrl } from '../push-config.js?v=26.12.01.07';
-import { storageBaseUrls, MAX_ATTACHMENT_SIZE } from '../media-config.js?v=26.12.01.07';
+import { auth } from '../firebase-config.js?v=26.12.01.08';
+import { apiBaseUrl } from '../push-config.js?v=26.12.01.08';
+import { storageBaseUrls, MAX_ATTACHMENT_SIZE } from '../media-config.js?v=26.12.01.08';
 
-const BLOCKED_EXTENSIONS = new Set([
-  'exe', 'bat', 'cmd', 'com', 'msi', 'sh', 'bash', 'ps1', 'vbs',
-  'js', 'mjs', 'cjs', 'html', 'htm', 'xhtml', 'svg', 'swf',
-  'scr', 'pif', 'dll', 'jar',
-]);
+let cachedPolicy = null;
+let cachedPolicyAt = 0;
+const POLICY_TTL_MS = 30_000;
+
+/** Получить актуальную политику медиафайлов с сервера в реальном времени. */
+export async function fetchMediaPolicy() {
+  const now = Date.now();
+  if (cachedPolicy && now - cachedPolicyAt < POLICY_TTL_MS) {
+    return cachedPolicy;
+  }
+  try {
+    const resp = await fetch(`${apiBaseUrl}/api/media-policy`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      cachedPolicy = {
+        maxFileSize: Number(data?.maxFileSize) || MAX_ATTACHMENT_SIZE,
+        blockedExtensions: new Set((data?.blockedExtensions || []).map(s => String(s).toLowerCase())),
+      };
+      cachedPolicyAt = now;
+      return cachedPolicy;
+    }
+  } catch { /* fallback to server-side validation on presign-upload */ }
+  return cachedPolicy || { maxFileSize: MAX_ATTACHMENT_SIZE, blockedExtensions: new Set() };
+}
 
 /**
  * Построить публичный URL медиафайла по объекту attachment ({ storage, path }).
@@ -84,16 +106,17 @@ export async function compressImageToWebp(file, maxSide = 1920, quality = 0.82) 
 }
 
 /** Проверить файл на клиентские ограничения перед запросом presigned URL. */
-export function validateAttachmentFile(file) {
+export function validateAttachmentFile(file, policy = cachedPolicy) {
   if (!file) throw new Error('Файл не выбран');
   if (file.size <= 0) throw new Error('Файл пустой');
-  if (file.size > MAX_ATTACHMENT_SIZE) {
-    throw new Error(`Файл слишком большой (максимум ${formatFileSize(MAX_ATTACHMENT_SIZE)})`);
+  const limit = policy?.maxFileSize || MAX_ATTACHMENT_SIZE;
+  if (file.size > limit) {
+    throw new Error(`Файл слишком большой (максимум ${formatFileSize(limit)})`);
   }
   const ext = (file.name || '').includes('.')
     ? file.name.split('.').pop().trim().toLowerCase()
     : '';
-  if (ext && BLOCKED_EXTENSIONS.has(ext)) {
+  if (ext && policy?.blockedExtensions?.has(ext)) {
     throw new Error(`Файлы типа .${ext} запрещены к отправке`);
   }
 }
@@ -106,14 +129,15 @@ export async function uploadAttachment(chatId, file, { compress = true, onProgre
   if (!user) throw new Error('Необходима авторизация');
   if (!chatId) throw new Error('Не выбран чат');
 
-  validateAttachmentFile(file);
+  const policy = await fetchMediaPolicy();
+  validateAttachmentFile(file, policy);
 
   const originalName = (file.name || 'file').slice(0, 255);
   const prepared = compress && isCompressibleImage(file)
     ? await compressImageToWebp(file, 1920, 0.82)
     : file;
 
-  validateAttachmentFile(prepared);
+  validateAttachmentFile(prepared, policy);
 
   const contentType = prepared.type || 'application/octet-stream';
   const idToken = await user.getIdToken();

@@ -1,6 +1,6 @@
-import MarkdownIt from '../vendor/markdown-it-15.0.3.esm.min.js?v=26.12.01.07';
-import markdownItFootnote from '../vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.01.07';
-import DOMPurify from '../vendor/dompurify-3.5.0.es.js?v=26.12.01.07';
+import MarkdownIt from '../vendor/markdown-it-15.0.3.esm.min.js?v=26.12.01.08';
+import markdownItFootnote from '../vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.01.08';
+import DOMPurify from '../vendor/dompurify-3.5.0.es.js?v=26.12.01.08';
 
 /**
  * Рендер Markdown в сообщениях.

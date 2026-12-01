@@ -1,22 +1,22 @@
-import * as Auth from '../services/auth.js?v=26.12.01.07';
-import * as Chat from '../services/chat.js?v=26.12.01.07';
-import * as ColorPicker from '../color-picker.js?v=26.12.01.07';
-import * as Sessions from '../services/sessions.js?v=26.12.01.07';
-import { closeTargetAdmin, refreshReservedNameCache, refreshUsernameAdminBlocks } from './admin-target.js?v=26.12.01.07';
-import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.01.07';
-import { logoutCurrentUser, passwordResetError } from './auth-screen.js?v=26.12.01.07';
-import { archivedChats } from './chat-list-menu.js?v=26.12.01.07';
-import { renderChatList } from './chat-list.js?v=26.12.01.07';
-import { renderMainPanel } from './chat-view.js?v=26.12.01.07';
-import { dom } from './dom.js?v=26.12.01.07';
-import { myNotificationSettings, notificationsSupported, renderNotificationSettings, requestNotificationPermission, saveNotificationSetting, sendTestNotification } from './notifications.js?v=26.12.01.07';
-import { openProfileModal } from './profile-modal.js?v=26.12.01.07';
-import { adminRightsOn, createIcon, getProfileName } from './profile-view.js?v=26.12.01.07';
-import { renderSearchResults } from './search.js?v=26.12.01.07';
-import { state } from './state.js?v=26.12.01.07';
-import { currentStatsAutoSettings, refreshStatsAuto } from './stats-auto.js?v=26.12.01.07';
-import { resetStatusForm } from './status-admin.js?v=26.12.01.07';
-import { buildVersion, createEl, formatDayLabel, formatLastSeen, formatTime, toast } from './utils.js?v=26.12.01.07';
+import * as Auth from '../services/auth.js?v=26.12.01.08';
+import * as Chat from '../services/chat.js?v=26.12.01.08';
+import * as ColorPicker from '../color-picker.js?v=26.12.01.08';
+import * as Sessions from '../services/sessions.js?v=26.12.01.08';
+import { closeTargetAdmin, refreshReservedNameCache, refreshUsernameAdminBlocks } from './admin-target.js?v=26.12.01.08';
+import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.01.08';
+import { logoutCurrentUser, passwordResetError } from './auth-screen.js?v=26.12.01.08';
+import { archivedChats } from './chat-list-menu.js?v=26.12.01.08';
+import { renderChatList } from './chat-list.js?v=26.12.01.08';
+import { renderMainPanel } from './chat-view.js?v=26.12.01.08';
+import { dom } from './dom.js?v=26.12.01.08';
+import { myNotificationSettings, notificationsSupported, renderNotificationSettings, requestNotificationPermission, saveNotificationSetting, sendTestNotification } from './notifications.js?v=26.12.01.08';
+import { openProfileModal } from './profile-modal.js?v=26.12.01.08';
+import { adminRightsOn, createIcon, getProfileName } from './profile-view.js?v=26.12.01.08';
+import { renderSearchResults } from './search.js?v=26.12.01.08';
+import { state } from './state.js?v=26.12.01.08';
+import { currentStatsAutoSettings, refreshStatsAuto } from './stats-auto.js?v=26.12.01.08';
+import { resetStatusForm } from './status-admin.js?v=26.12.01.08';
+import { buildVersion, createEl, formatDayLabel, formatLastSeen, formatTime, toast } from './utils.js?v=26.12.01.08';
 
 /**
  * Настройки пользователя, безопасность, сессии и удаление аккаунта

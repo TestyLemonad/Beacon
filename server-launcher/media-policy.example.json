@@ -1,0 +1,37 @@
+{
+  "maxFileSize": 52428800,
+  "blockedExtensions": [
+    "exe",
+    "bat",
+    "cmd",
+    "com",
+    "msi",
+    "sh",
+    "bash",
+    "ps1",
+    "vbs",
+    "html",
+    "htm",
+    "xhtml",
+    "svg",
+    "swf",
+    "scr",
+    "pif",
+    "dll",
+    "jar"
+  ],
+  "blockedMimeTypes": [
+    "text/html",
+    "application/xhtml+xml",
+    "image/svg+xml",
+    "application/x-msdownload",
+    "application/x-msdos-program",
+    "application/x-sh",
+    "application/x-shellscript",
+    "application/x-executable",
+    "application/x-dosexec",
+    "application/x-bat",
+    "application/x-msi",
+    "application/java-archive"
+  ]
+}
