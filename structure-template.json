@@ -255,6 +255,18 @@
           "sender": "user1_id",
           "text": "Смена сегодня твоя?"
         }
+      },
+      "msg_7": {
+        "sender": "user1_id",
+        "text": "",
+        "timestamp": 1728723720,
+        "attachment": {
+          "storage": "s3",
+          "path": "2026/12/550e8400-e29b-41d4-a716-446655440000.webp",
+          "name": "photo.jpg",
+          "size": 145200,
+          "mime": "image/webp"
+        }
       }
     },
     "chat_group_1": {

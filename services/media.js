@@ -1,0 +1,176 @@
+import { auth } from '../firebase-config.js?v=26.12.01.02';
+import { apiBaseUrl } from '../push-config.js?v=26.12.01.02';
+import { storageBaseUrls, MAX_ATTACHMENT_SIZE } from '../media-config.js?v=26.12.01.02';
+
+const BLOCKED_EXTENSIONS = new Set([
+  'exe', 'bat', 'cmd', 'com', 'msi', 'sh', 'bash', 'ps1', 'vbs',
+  'js', 'mjs', 'cjs', 'html', 'htm', 'xhtml', 'svg', 'swf',
+  'scr', 'pif', 'dll', 'jar',
+]);
+
+/**
+ * Построить публичный URL медиафайла по объекту attachment ({ storage, path }).
+ * Не привязывает сообщения в БД к конкретному домену хранилища.
+ */
+export function resolveAttachmentUrl(attachment) {
+  if (!attachment || !attachment.storage || !attachment.path) return '';
+  const base = storageBaseUrls[attachment.storage];
+  if (!base) return '';
+  const cleanBase = String(base).replace(/\/+$/, '');
+  const cleanPath = String(attachment.path).replace(/^\/+/, '');
+  return `${cleanBase}/${cleanPath}`;
+}
+
+/** Форматировать размер файла для отображения в UI (Б / КБ / МБ). */
+export function formatFileSize(bytes) {
+  const size = Number(bytes) || 0;
+  if (size < 1024) return `${size} Б`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1).replace(/\.0$/, '')} КБ`;
+  return `${(size / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '')} МБ`;
+}
+
+/** Можно ли сжимать файл на клиенте в WebP через Canvas. */
+export function isCompressibleImage(file) {
+  if (!file || !file.type) return false;
+  const mime = file.type.toLowerCase();
+  return mime.startsWith('image/') && mime !== 'image/gif' && mime !== 'image/svg+xml';
+}
+
+/**
+ * Сжать изображение на клиенте в WebP через Canvas API
+ * (ограничение максимальной стороны до 1920px, качество ~0.82).
+ */
+export async function compressImageToWebp(file, maxSide = 1920, quality = 0.82) {
+  if (!isCompressibleImage(file)) return file;
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Не удалось декодировать изображение'));
+      el.src = objectUrl;
+    });
+
+    let width = img.naturalWidth || img.width;
+    let height = img.naturalHeight || img.height;
+    if (!width || !height) return file;
+
+    if (width > maxSide || height > maxSide) {
+      const scale = maxSide / Math.max(width, height);
+      width = Math.max(1, Math.round(width * scale));
+      height = Math.max(1, Math.round(height * scale));
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', quality));
+    if (!blob || blob.type !== 'image/webp') return file;
+    // Если сжатие не уменьшило файл и он уже вписывался в лимит сторон — оставляем оригинал.
+    if (blob.size >= file.size && width === (img.naturalWidth || img.width)) return file;
+
+    const baseName = (file.name || 'image').replace(/\.[^.]+$/, '');
+    return new File([blob], `${baseName}.webp`, { type: 'image/webp' });
+  } catch {
+    return file;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+/** Проверить файл на клиентские ограничения перед запросом presigned URL. */
+export function validateAttachmentFile(file) {
+  if (!file) throw new Error('Файл не выбран');
+  if (file.size <= 0) throw new Error('Файл пустой');
+  if (file.size > MAX_ATTACHMENT_SIZE) {
+    throw new Error(`Файл слишком большой (максимум ${formatFileSize(MAX_ATTACHMENT_SIZE)})`);
+  }
+  const ext = (file.name || '').includes('.')
+    ? file.name.split('.').pop().trim().toLowerCase()
+    : '';
+  if (ext && BLOCKED_EXTENSIONS.has(ext)) {
+    throw new Error(`Файлы типа .${ext} запрещены к отправке`);
+  }
+}
+
+/**
+ * Загрузить файл в Cloud.ru через presigned PUT URL и вернуть объект attachment для RTDB.
+ */
+export async function uploadAttachment(chatId, file, { compress = true, onProgress } = {}) {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Необходима авторизация');
+  if (!chatId) throw new Error('Не выбран чат');
+
+  validateAttachmentFile(file);
+
+  const originalName = (file.name || 'file').slice(0, 255);
+  const prepared = compress && isCompressibleImage(file)
+    ? await compressImageToWebp(file, 1920, 0.82)
+    : file;
+
+  validateAttachmentFile(prepared);
+
+  const contentType = prepared.type || 'application/octet-stream';
+  const idToken = await user.getIdToken();
+
+  const presignResp = await fetch(`${apiBaseUrl}/api/presign-upload`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      chatId,
+      fileName: prepared.name || originalName,
+      contentType,
+      fileSize: prepared.size,
+    }),
+    signal: AbortSignal.timeout(30000),
+  });
+
+  if (!presignResp.ok) {
+    const errText = await presignResp.text().catch(() => '');
+    throw new Error(errText || `Ошибка сервера загрузки (HTTP ${presignResp.status})`);
+  }
+
+  const { uploadUrl, path, storage } = await presignResp.json();
+  if (!uploadUrl || !path || !storage) {
+    throw new Error('Сервер вернул некорректный ответ presign-upload');
+  }
+
+  // Прямой PUT в Cloud.ru с отслеживанием прогресса через XMLHttpRequest.
+  await new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', uploadUrl, true);
+    xhr.setRequestHeader('Content-Type', contentType);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && typeof onProgress === 'function') {
+        onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (typeof onProgress === 'function') onProgress(100);
+        resolve();
+      } else {
+        reject(new Error(`Ошибка загрузки в хранилище (HTTP ${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => reject(new Error('Сетевая ошибка при загрузке файла (проверьте CORS бакета)'));
+    xhr.ontimeout = () => reject(new Error('Превышено время ожидания загрузки файла'));
+    xhr.send(prepared);
+  });
+
+  return {
+    storage,
+    path,
+    name: originalName,
+    size: prepared.size,
+    mime: contentType,
+  };
+}
