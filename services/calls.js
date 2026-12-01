@@ -37,7 +37,7 @@ import {
   onDisconnect,
   serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { db } from '../firebase-config.js?v=26.12.01.09';
+import { db } from '../firebase-config.js?v=26.12.01.11';
 
 /** Типы звонка. */
 export const CALL_TYPE_AUDIO = 'audio';

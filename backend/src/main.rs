@@ -21,6 +21,28 @@ fn forbidden() -> Error { (StatusCode::FORBIDDEN, "Forbidden") }
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() }
 fn valid_id(s: &str) -> bool { !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') }
 
+fn build_allowed_origins(
+    configured: Option<&str>,
+) -> std::result::Result<Vec<HeaderValue>, header::InvalidHeaderValue> {
+    let mut origins: Vec<HeaderValue> = DEFAULT_ALLOWED_ORIGINS
+        .split(',')
+        .map(|origin| origin.trim().parse())
+        .collect::<std::result::Result<_, _>>()?;
+    if let Some(configured) = configured {
+        for origin in configured.split(',') {
+            let origin = origin.trim().trim_end_matches('/');
+            if origin.is_empty() {
+                continue;
+            }
+            let parsed: HeaderValue = origin.parse()?;
+            if !origins.contains(&parsed) {
+                origins.push(parsed);
+            }
+        }
+    }
+    Ok(origins)
+}
+
 /// Converts Unix timestamp (seconds) to UTC (year, month 1..=12) using Howard Hinnant's civil-from-days algorithm.
 fn utc_year_month(unix_secs: u64) -> (i32, u32) {
     let z = (unix_secs / 86_400) as i64 + 719_468;
@@ -400,12 +422,9 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     if account.project_id != project { return Err("Service account project mismatch".into()); }
     let database = env::var("FIREBASE_DATABASE_URL")?.trim_end_matches('/').to_owned();
     if !database.starts_with("https://") { return Err("Database must use HTTPS".into()); }
-    let allowed_origins = env::var("ALLOWED_ORIGINS")
-        .unwrap_or_else(|_| DEFAULT_ALLOWED_ORIGINS.to_owned());
-    let origins: Vec<HeaderValue> = allowed_origins
-        .split(',')
-        .map(|origin| origin.trim().parse())
-        .collect::<std::result::Result<_, _>>()?;
+    // These production origins stay allowed; ALLOWED_ORIGINS can only add entries.
+    let configured_origins = env::var("ALLOWED_ORIGINS").ok();
+    let origins = build_allowed_origins(configured_origins.as_deref())?;
     let key = EncodingKey::from_rsa_pem(account.private_key.as_bytes())?;
     let s3 = init_s3()?;
     let policy_path = PathBuf::from(env::var("MEDIA_POLICY_PATH").unwrap_or_else(|_| "./media-policy.json".into()));
@@ -424,7 +443,16 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .route("/api/notify", post(notify))
         .route("/api/presign-upload", post(presign_upload))
         .layer(DefaultBodyLimit::max(4096))
-        .layer(CorsLayer::new().allow_origin(origins).allow_methods([Method::GET, Method::POST]).allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]))
+        .layer(
+            CorsLayer::new()
+                .allow_origin(origins)
+                .allow_methods([Method::GET, Method::POST])
+                .allow_headers([
+                    header::AUTHORIZATION,
+                    header::CONTENT_TYPE,
+                    header::HeaderName::from_static("tuna-skip-browser-warning"),
+                ]),
+        )
         .with_state(s);
     let address = format!("{}:{}", env::var("HOST").unwrap_or("127.0.0.1".into()), env::var("PORT").unwrap_or("28561".into()));
     let listener = tokio::net::TcpListener::bind(&address).await?;
@@ -437,12 +465,19 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
     #[test] fn cors_defaults_allow_both_beacon_origins() {
-        let origins: Vec<HeaderValue> = DEFAULT_ALLOWED_ORIGINS
-            .split(',')
-            .map(|origin| origin.parse().unwrap())
-            .collect();
+        let origins = build_allowed_origins(None).unwrap();
         assert!(origins.contains(&HeaderValue::from_static("https://beacon.testylemonad.ru")));
         assert!(origins.contains(&HeaderValue::from_static("https://testylemonad.ru")));
+    }
+    #[test] fn cors_extra_origins_cannot_replace_defaults() {
+        let origins = build_allowed_origins(Some(
+            "https://beacon.testylemonad.ru/,http://localhost:8000/",
+        ))
+        .unwrap();
+        assert_eq!(origins.len(), 3);
+        assert!(origins.contains(&HeaderValue::from_static("https://beacon.testylemonad.ru")));
+        assert!(origins.contains(&HeaderValue::from_static("https://testylemonad.ru")));
+        assert!(origins.contains(&HeaderValue::from_static("http://localhost:8000")));
     }
     #[test] fn ids_reject_paths() { for id in ["", "../users", "a.b", "a/b", "a?x"] { assert!(!valid_id(id)); } assert!(valid_id("-abc_123")); }
     #[test] fn membership_requires_true() { let c = json!({"users":{"a":true,"b":false},"owner":"c"}); assert!(member(&c,"a")); assert!(member(&c,"c")); assert!(!member(&c,"b")); }

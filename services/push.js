@@ -1,7 +1,7 @@
-import { app, auth, db } from '../firebase-config.js?v=26.12.01.09';
+import { app, auth, db } from '../firebase-config.js?v=26.12.01.11';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js';
 import { ref, set, remove, update } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { vapidKey, apiBaseUrl } from '../push-config.js?v=26.12.01.09';
+import { vapidKey, apiUrl } from '../push-config.js?v=26.12.01.11';
 
 let sdkPromise;
 let registration;
@@ -95,8 +95,13 @@ export async function updatePushFocus(chatId) {
 export async function notifyMessage(chatId, messageId) {
   const user = auth.currentUser;
   if (!user) return;
-  const response = await fetch(`${apiBaseUrl}/api/notify`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
+  const response = await fetch(apiUrl('/api/notify'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${await user.getIdToken()}`,
+      'tuna-skip-browser-warning': 'true',
+    },
     body: JSON.stringify({ chatId, messageId }), signal: AbortSignal.timeout(30000),
   });
   if (!response.ok) throw new Error(`Push API: HTTP ${response.status}`);

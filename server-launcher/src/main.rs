@@ -42,7 +42,7 @@ mod tests {
 
     #[test]
     fn rejects_full_domain_and_invalid_labels() {
-        for value in ["", ".", "-starts-with-hyphen", "ends-with-hyphen-", "name.ru.tuna.am"] {
+        for value in ["", ".", "-starts-with-hyphen", "ends-with-hyphen-", "name.example.test"] {
             assert!(!valid_subdomain_label(value));
         }
     }
@@ -69,7 +69,7 @@ fn main() -> io::Result<()> {
     if !valid_subdomain_label(&subdomain) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "TUNA_SUBDOMAIN должен быть только меткой поддомена без .ru.tuna.am.",
+            "TUNA_SUBDOMAIN должен быть только меткой поддомена, без полного hostname или доменной зоны.",
         ));
     }
 
