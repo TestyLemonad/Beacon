@@ -2,8 +2,8 @@
 // В базе хранится только короткий ключ storage ("s3" или "ghp") и относительный path,
 // поэтому при переносе старых файлов на GitHub Pages достаточно сменить storage на "ghp".
 export const storageBaseUrls = {
-  // Публичный path-style URL бакета Cloud.ru Evolution Object Storage.
-  s3: 'https://s3.cloud.ru/testy-beacon',
+  // Публичный Virtual-Hosted-Style URL бакета Cloud.ru Evolution Object Storage.
+  s3: 'https://testy-beacon.s3.cloud.ru',
   // Задел под будущую миграцию архивных файлов на статический домен (GitHub Pages).
   ghp: 'https://media.testylemonad.ru',
 };

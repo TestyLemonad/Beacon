@@ -1,8 +1,8 @@
-import * as ColorPicker from '../color-picker.js?v=26.12.01.05';
-import { dom } from './dom.js?v=26.12.01.05';
-import { applyAvatar, applyProfileAvatar, firstLetter, getProfileInitials } from './profile-view.js?v=26.12.01.05';
-import { state } from './state.js?v=26.12.01.05';
-import { AVATAR_COLORS } from './utils.js?v=26.12.01.05';
+import * as ColorPicker from '../color-picker.js?v=26.12.01.06';
+import { dom } from './dom.js?v=26.12.01.06';
+import { applyAvatar, applyProfileAvatar, firstLetter, getProfileInitials } from './profile-view.js?v=26.12.01.06';
+import { state } from './state.js?v=26.12.01.06';
+import { AVATAR_COLORS } from './utils.js?v=26.12.01.06';
 
 /**
  * Аватарка в профиле: буква или эмодзи на цвете/градиенте

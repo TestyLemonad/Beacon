@@ -338,8 +338,7 @@ fn init_s3() -> std::result::Result<Option<Box<Bucket>>, Box<dyn std::error::Err
         &bucket_name,
         Region::Custom { region, endpoint },
         creds,
-    )?
-    .with_path_style();
+    )?;
     Ok(Some(bucket))
 }
 

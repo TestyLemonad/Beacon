@@ -1,6 +1,6 @@
-import { auth } from '../firebase-config.js?v=26.12.01.05';
-import { apiBaseUrl } from '../push-config.js?v=26.12.01.05';
-import { storageBaseUrls, MAX_ATTACHMENT_SIZE } from '../media-config.js?v=26.12.01.05';
+import { auth } from '../firebase-config.js?v=26.12.01.06';
+import { apiBaseUrl } from '../push-config.js?v=26.12.01.06';
+import { storageBaseUrls, MAX_ATTACHMENT_SIZE } from '../media-config.js?v=26.12.01.06';
 
 const BLOCKED_EXTENSIONS = new Set([
   'exe', 'bat', 'cmd', 'com', 'msi', 'sh', 'bash', 'ps1', 'vbs',

@@ -1,12 +1,12 @@
-import { syncPush, pushReady } from '../services/push.js?v=26.12.01.05';
-import * as Chat from '../services/chat.js?v=26.12.01.05';
-import { EMPTY_CHAT_META, getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.01.05';
-import { selectChat } from './chat-view.js?v=26.12.01.05';
-import { dom } from './dom.js?v=26.12.01.05';
-import { renderPrefsModal } from './prefs.js?v=26.12.01.05';
-import { getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.01.05';
-import { state } from './state.js?v=26.12.01.05';
-import { formatTime, toast } from './utils.js?v=26.12.01.05';
+import { syncPush, pushReady } from '../services/push.js?v=26.12.01.06';
+import * as Chat from '../services/chat.js?v=26.12.01.06';
+import { EMPTY_CHAT_META, getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.01.06';
+import { selectChat } from './chat-view.js?v=26.12.01.06';
+import { dom } from './dom.js?v=26.12.01.06';
+import { renderPrefsModal } from './prefs.js?v=26.12.01.06';
+import { getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.01.06';
+import { state } from './state.js?v=26.12.01.06';
+import { formatTime, toast } from './utils.js?v=26.12.01.06';
 
 /**
  * Уведомления в браузере: разрешение, звук, мьют и тестовое уведомление
