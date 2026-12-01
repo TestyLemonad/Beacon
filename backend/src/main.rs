@@ -1,4 +1,4 @@
-use axum::{body::Body, extract::{DefaultBodyLimit, Query, State}, http::{header, HeaderMap, HeaderValue, Method, StatusCode}, routing::{get, post, put}, Json, Router};
+use axum::{body::{to_bytes, Body}, extract::{DefaultBodyLimit, Query, State}, http::{header, HeaderMap, HeaderValue, Method, StatusCode}, routing::{get, post, put}, Json, Router};
 use jsonwebtoken::{decode, decode_header, encode, jwk::JwkSet, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use s3::{creds::Credentials, Bucket, Region};
 use serde::Deserialize;
@@ -239,14 +239,6 @@ async fn upload_file(
     if q.file_name.is_empty() || q.file_name.len() > 255 {
         return Err((StatusCode::BAD_REQUEST, "Invalid fileName"));
     }
-    let file_size = headers
-        .get(header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u64>().ok())
-        .ok_or((StatusCode::LENGTH_REQUIRED, "Content-Length required"))?;
-    if file_size == 0 || file_size > MAX_FILE_SIZE {
-        return Err((StatusCode::PAYLOAD_TOO_LARGE, "File size must be between 1 byte and 50 MiB"));
-    }
     let content_type = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -267,24 +259,39 @@ async fn upload_file(
     if !member(&chat, &uid) {
         return Err(forbidden());
     }
+    let bytes = to_bytes(body, MAX_FILE_SIZE as usize)
+        .await
+        .map_err(|_| (StatusCode::PAYLOAD_TOO_LARGE, "File size must be between 1 byte and 50 MiB"))?;
+    if bytes.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "Empty file"));
+    }
     let (year, month) = utc_year_month(now());
     let path = format!("{year:04}/{month:02}/{}.{ext}", Uuid::new_v4());
     let upload_url = bucket
         .presign_put(&path, PRESIGN_EXPIRY_SECS, None, None)
         .await
-        .map_err(|_| (StatusCode::BAD_GATEWAY, "Failed to generate presigned URL"))?;
+        .map_err(|e| {
+            eprintln!("S3 presign_put error: {e}");
+            (StatusCode::BAD_GATEWAY, "Failed to generate presigned URL")
+        })?;
 
     let resp = s
         .http
         .put(&upload_url)
         .timeout(Duration::from_secs(300))
-        .header(header::CONTENT_TYPE, content_type)
-        .header(header::CONTENT_LENGTH, file_size)
-        .body(reqwest::Body::wrap_stream(body.into_data_stream()))
+        .header(header::CONTENT_TYPE, &content_type)
+        .header(header::CONTENT_LENGTH, bytes.len())
+        .body(bytes)
         .send()
         .await
-        .map_err(|_| (StatusCode::BAD_GATEWAY, "S3 upload failed"))?;
+        .map_err(|e| {
+            eprintln!("S3 PUT request error: {e}");
+            (StatusCode::BAD_GATEWAY, "S3 upload failed")
+        })?;
     if !resp.status().is_success() {
+        let status = resp.status();
+        let err_body = resp.text().await.unwrap_or_default();
+        eprintln!("S3 PUT rejected ({status}): {err_body}");
         return Err((StatusCode::BAD_GATEWAY, "S3 rejected upload"));
     }
 
