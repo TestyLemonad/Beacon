@@ -1,6 +1,6 @@
-import { auth } from '../firebase-config.js?v=26.12.01.02';
-import { apiBaseUrl } from '../push-config.js?v=26.12.01.02';
-import { storageBaseUrls, MAX_ATTACHMENT_SIZE } from '../media-config.js?v=26.12.01.02';
+import { auth } from '../firebase-config.js?v=26.12.01.03';
+import { apiBaseUrl } from '../push-config.js?v=26.12.01.03';
+import { storageBaseUrls, MAX_ATTACHMENT_SIZE } from '../media-config.js?v=26.12.01.03';
 
 const BLOCKED_EXTENSIONS = new Set([
   'exe', 'bat', 'cmd', 'com', 'msi', 'sh', 'bash', 'ps1', 'vbs',
@@ -117,36 +117,17 @@ export async function uploadAttachment(chatId, file, { compress = true, onProgre
 
   const contentType = prepared.type || 'application/octet-stream';
   const idToken = await user.getIdToken();
-
-  const presignResp = await fetch(`${apiBaseUrl}/api/presign-upload`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
-    body: JSON.stringify({
-      chatId,
-      fileName: prepared.name || originalName,
-      contentType,
-      fileSize: prepared.size,
-    }),
-    signal: AbortSignal.timeout(30000),
+  const params = new URLSearchParams({
+    chatId,
+    fileName: prepared.name || originalName,
   });
+  const uploadEndpoint = `${apiBaseUrl}/api/upload?${params.toString()}`;
 
-  if (!presignResp.ok) {
-    const errText = await presignResp.text().catch(() => '');
-    throw new Error(errText || `Ошибка сервера загрузки (HTTP ${presignResp.status})`);
-  }
-
-  const { uploadUrl, path, storage } = await presignResp.json();
-  if (!uploadUrl || !path || !storage) {
-    throw new Error('Сервер вернул некорректный ответ presign-upload');
-  }
-
-  // Прямой PUT в Cloud.ru с отслеживанием прогресса через XMLHttpRequest.
-  await new Promise((resolve, reject) => {
+  // Стриминговый PUT через beacon-api -> Cloud.ru с отслеживанием прогресса через XMLHttpRequest.
+  const { path, storage } = await new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('PUT', uploadUrl, true);
+    xhr.open('PUT', uploadEndpoint, true);
+    xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
     xhr.setRequestHeader('Content-Type', contentType);
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && typeof onProgress === 'function') {
@@ -156,12 +137,21 @@ export async function uploadAttachment(chatId, file, { compress = true, onProgre
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
         if (typeof onProgress === 'function') onProgress(100);
-        resolve();
+        try {
+          const data = JSON.parse(xhr.responseText);
+          if (!data?.path || !data?.storage) {
+            reject(new Error('Сервер вернул некорректный ответ /api/upload'));
+            return;
+          }
+          resolve(data);
+        } catch {
+          reject(new Error('Некорректный JSON от сервера загрузки'));
+        }
       } else {
-        reject(new Error(`Ошибка загрузки в хранилище (HTTP ${xhr.status})`));
+        reject(new Error(xhr.responseText || `Ошибка загрузки файла (HTTP ${xhr.status})`));
       }
     };
-    xhr.onerror = () => reject(new Error('Сетевая ошибка при загрузке файла (проверьте CORS бакета)'));
+    xhr.onerror = () => reject(new Error('Сетевая ошибка при загрузке файла'));
     xhr.ontimeout = () => reject(new Error('Превышено время ожидания загрузки файла'));
     xhr.send(prepared);
   });

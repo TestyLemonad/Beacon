@@ -3,8 +3,7 @@
 // поэтому при переносе старых файлов на GitHub Pages достаточно сменить storage на "ghp".
 export const storageBaseUrls = {
   // Публичный path-style URL бакета Cloud.ru Evolution Object Storage.
-  // Замените <YOUR_BUCKET_NAME> на имя вашего бакета в Cloud.ru (например, https://cloud.ru/beacon-media).
-  s3: 'https://cloud.ru/beacon-media',
+  s3: 'https://s3.cloud.ru/testy-beacon',
   // Задел под будущую миграцию архивных файлов на статический домен (GitHub Pages).
   ghp: 'https://media.testylemonad.ru',
 };
