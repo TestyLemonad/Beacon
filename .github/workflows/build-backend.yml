@@ -24,35 +24,56 @@ jobs:
       - run: test -f server-launcher/Cargo.lock || cargo generate-lockfile --manifest-path server-launcher/Cargo.toml
       - run: cargo test --manifest-path backend/Cargo.toml --locked
       - run: cargo check --manifest-path server-launcher/Cargo.toml --locked
+      - run: cargo test --manifest-path server-launcher/Cargo.toml --locked
       - run: cargo install cross --version 0.2.5 --locked
       - run: cross build --manifest-path backend/Cargo.toml --release --locked --target x86_64-unknown-linux-musl
-      - name: Verify static executable
+      - run: cross build --manifest-path server-launcher/Cargo.toml --release --locked --target x86_64-unknown-linux-musl
+      - name: Verify static Rust executables
         run: |
-          file backend/target/x86_64-unknown-linux-musl/release/beacon-api
-          ! readelf -l backend/target/x86_64-unknown-linux-musl/release/beacon-api | grep INTERP
-      - name: Package API and latest official cloudflared
-        env:
-          GH_TOKEN: ${{ github.token }}
+          set -euo pipefail
+          for binary in \
+            backend/target/x86_64-unknown-linux-musl/release/beacon-api \
+            server-launcher/target/x86_64-unknown-linux-musl/release/beacon-launcher; do
+            file "$binary"
+            ! readelf -l "$binary" | grep INTERP
+          done
+      - name: Package API, launcher, and official Tuna client
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p deploy-artifact
           cp backend/target/x86_64-unknown-linux-musl/release/beacon-api deploy-artifact/beacon-api
-          release=$(gh api repos/cloudflare/cloudflared/releases/latest)
-          tag=$(jq -er '.tag_name' <<< "$release")
-          url=$(jq -er '.assets[] | select(.name == "cloudflared-linux-amd64") | .browser_download_url' <<< "$release")
-          [[ "$url" == https://github.com/cloudflare/cloudflared/releases/download/*/cloudflared-linux-amd64 ]]
-          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' "$url" -o deploy-artifact/cloudflared
-          digest=$(jq -r '.assets[] | select(.name == "cloudflared-linux-amd64") | .digest // empty' <<< "$release")
-          if [[ "$digest" == sha256:* ]]; then
-            echo "${digest#sha256:}  deploy-artifact/cloudflared" | sha256sum --check -
-          else
-            echo '::warning::Release has no SHA-256 asset digest; download authenticated by HTTPS only'
-          fi
-          chmod +x deploy-artifact/beacon-api deploy-artifact/cloudflared
-          deploy-artifact/cloudflared --version
-          printf 'cloudflared release: %s\nsource: %s\n' "$tag" "$url" > deploy-artifact/VERSIONS.txt
-          (cd deploy-artifact && sha256sum beacon-api cloudflared > SHA256SUMS)
+          cp server-launcher/target/x86_64-unknown-linux-musl/release/beacon-launcher deploy-artifact/beacon-launcher
+
+          workdir=$(mktemp -d)
+          trap 'rm -rf "$workdir"' EXIT
+          archive="$workdir/tuna_linux_amd64.tar.gz"
+          signature="$workdir/tuna_linux_amd64.tar.gz.sig"
+          gpg_home="$workdir/gnupg"
+          mkdir -m 700 "$gpg_home"
+
+          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' \
+            https://releases.tuna.am/tuna/latest/tuna_linux_amd64.tar.gz -o "$archive"
+          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' \
+            https://releases.tuna.am/tuna/latest/tuna_linux_amd64.tar.gz.sig -o "$signature"
+          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' \
+            https://releases.tuna.am/tuna.asc -o "$workdir/tuna.asc"
+
+          gpg --batch --homedir "$gpg_home" --import "$workdir/tuna.asc"
+          gpg --batch --homedir "$gpg_home" --verify "$signature" "$archive"
+          mkdir "$workdir/extract"
+          tar -xzf "$archive" -C "$workdir/extract" --no-same-owner
+          install -m 0755 "$workdir/extract/tuna" deploy-artifact/tuna
+
+          file deploy-artifact/tuna
+          readelf -h deploy-artifact/tuna | grep -E 'Machine:.*(X86-64|Advanced Micro Devices)'
+          tuna_version=$(deploy-artifact/tuna version 2>&1)
+          printf '%s\n' "$tuna_version"
+          chmod +x deploy-artifact/beacon-api deploy-artifact/beacon-launcher
+          printf 'Rust build commit: %s\nTuna version: %s\nTuna source: %s\n' \
+            "$GITHUB_SHA" "$(tr '\n' ' ' <<< "$tuna_version" | sed 's/[[:space:]]*$//')" \
+            'https://releases.tuna.am/tuna/latest/tuna_linux_amd64.tar.gz' > deploy-artifact/VERSIONS.txt
+          (cd deploy-artifact && sha256sum beacon-api beacon-launcher tuna > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: beacon-api-linux-amd64

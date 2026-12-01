@@ -7,16 +7,16 @@ auya-beacon.user.js
 # Исходники форка Twemoji — только для справки, в репозиторий не входят
 /twemoji-fork/
 
-# Backend secrets and deployment binaries
+# Backend secrets and build/deployment binaries
 .env
 .env.*
 !.env.example
 service-account.json
 **/target/
 /server-launcher/beacon-api
-/server-launcher/cloudflared
+/server-launcher/beacon-launcher
+/server-launcher/tuna
 
-# Locally managed Cloudflare Tunnel configuration and credentials
-config.yml
-tunnel-credentials.json
+# Optional local Tuna traffic policy; the launcher needs no tunnel config file
+.tuna.yml
 /deploy-artifact/

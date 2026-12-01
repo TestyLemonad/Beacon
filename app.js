@@ -6,26 +6,26 @@
  * подключение модулей и запуск обработчиков в том же порядке, что и раньше.
  */
 
-import { initAccess } from './ui/access.js?v=26.12.01.08';
-import { initAdminTarget } from './ui/admin-target.js?v=26.12.01.08';
-import { initAdminUsernames } from './ui/admin-usernames.js?v=26.12.01.08';
-import { initAuthScreen } from './ui/auth-screen.js?v=26.12.01.08';
-import { initChatList } from './ui/chat-list.js?v=26.12.01.08';
-import { initChatListMenu } from './ui/chat-list-menu.js?v=26.12.01.08';
-import { initChatMenu } from './ui/chat-menu.js?v=26.12.01.08';
-import { initChatSettings } from './ui/chat-settings.js?v=26.12.01.08';
-import { initChatView } from './ui/chat-view.js?v=26.12.01.08';
-import { initCalls } from './ui/calls.js?v=26.12.01.08';
-import { initComposer } from './ui/composer.js?v=26.12.01.08';
-import { initExtras } from './ui/extras.js?v=26.12.01.08';
-import { initHotkeys } from './ui/hotkeys.js?v=26.12.01.08';
-import { initMessageMenu } from './ui/message-menu.js?v=26.12.01.08';
-import { initNewChat } from './ui/new-chat.js?v=26.12.01.08';
-import { initPrefs } from './ui/prefs.js?v=26.12.01.08';
-import { initProfileModal } from './ui/profile-modal.js?v=26.12.01.08';
-import { initSearch } from './ui/search.js?v=26.12.01.08';
-import { initStatusAdmin } from './ui/status-admin.js?v=26.12.01.08';
-import { startRouter } from './ui/router.js?v=26.12.01.08';
+import { initAccess } from './ui/access.js?v=26.12.01.09';
+import { initAdminTarget } from './ui/admin-target.js?v=26.12.01.09';
+import { initAdminUsernames } from './ui/admin-usernames.js?v=26.12.01.09';
+import { initAuthScreen } from './ui/auth-screen.js?v=26.12.01.09';
+import { initChatList } from './ui/chat-list.js?v=26.12.01.09';
+import { initChatListMenu } from './ui/chat-list-menu.js?v=26.12.01.09';
+import { initChatMenu } from './ui/chat-menu.js?v=26.12.01.09';
+import { initChatSettings } from './ui/chat-settings.js?v=26.12.01.09';
+import { initChatView } from './ui/chat-view.js?v=26.12.01.09';
+import { initCalls } from './ui/calls.js?v=26.12.01.09';
+import { initComposer } from './ui/composer.js?v=26.12.01.09';
+import { initExtras } from './ui/extras.js?v=26.12.01.09';
+import { initHotkeys } from './ui/hotkeys.js?v=26.12.01.09';
+import { initMessageMenu } from './ui/message-menu.js?v=26.12.01.09';
+import { initNewChat } from './ui/new-chat.js?v=26.12.01.09';
+import { initPrefs } from './ui/prefs.js?v=26.12.01.09';
+import { initProfileModal } from './ui/profile-modal.js?v=26.12.01.09';
+import { initSearch } from './ui/search.js?v=26.12.01.09';
+import { initStatusAdmin } from './ui/status-admin.js?v=26.12.01.09';
+import { startRouter } from './ui/router.js?v=26.12.01.09';
 
 /**
  * Держать высоту экрана по видимой области.

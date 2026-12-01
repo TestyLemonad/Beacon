@@ -1,11 +1,11 @@
-import * as Chat from '../services/chat.js?v=26.12.01.08';
-import * as ColorPicker from '../color-picker.js?v=26.12.01.08';
-import * as Emoji from '../emoji.js?v=26.12.01.08';
-import { normalizeHex } from './avatar-editor.js?v=26.12.01.08';
-import { dom } from './dom.js?v=26.12.01.08';
-import { buildStatusBadge, chatStatusFor, readableStatusTextColor, userStatusFor } from './profile-view.js?v=26.12.01.08';
-import { state } from './state.js?v=26.12.01.08';
-import { createEl, toast } from './utils.js?v=26.12.01.08';
+import * as Chat from '../services/chat.js?v=26.12.01.09';
+import * as ColorPicker from '../color-picker.js?v=26.12.01.09';
+import * as Emoji from '../emoji.js?v=26.12.01.09';
+import { normalizeHex } from './avatar-editor.js?v=26.12.01.09';
+import { dom } from './dom.js?v=26.12.01.09';
+import { buildStatusBadge, chatStatusFor, readableStatusTextColor, userStatusFor } from './profile-view.js?v=26.12.01.09';
+import { state } from './state.js?v=26.12.01.09';
+import { createEl, toast } from './utils.js?v=26.12.01.09';
 
 /**
  * Статусы пользователей, каналов и групп (только root-админы)
