@@ -2,6 +2,8 @@
 export const vapidKey =
     'BHkqq8R-s1GUAoFjX02wb-tS4wqHJnJ5MuWtclTI5hMQl5Vkcl0LBt3i1xFNwvZYulfrMNL4WDzMaO5AbRW7qqY';
 
-// Replace `replace-me` with the free permanent subdomain shown in the Tuna dashboard.
-// Keep only the label here; the default free endpoint is served from the ru.tuna.am zone.
-export const apiBaseUrl = 'https://noble-salmon-9304.a.tuna.free/';
+// Exact public API URL shown by Tuna; apiUrl() normalizes accidental trailing/leading slashes.
+export const apiBaseUrl = 'https://noble-salmon-9304.a.tuna.free';
+export function apiUrl(path) {
+  return `${apiBaseUrl.replace(/\/+$/, '')}/${String(path).replace(/^\/+/, '')}`;
+}

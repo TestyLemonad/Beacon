@@ -23,11 +23,11 @@ API получает **`{ "chatId": "…", "messageId": "…" }`**, а не пр
 ## 2. Tuna: аккаунт, бесплатный постоянный адрес и ключ
 
 1. Зарегистрируйтесь в [личном кабинете Tuna](https://my.tuna.am/). Входящий порт на SatxCloud открывать не нужно: клиент Tuna устанавливает исходящее соединение.
-2. Откройте в кабинете раздел **Domains**. Бесплатный адрес помечен **Free**; каждому аккаунту выдаётся один постоянный поддомен со случайным именем, например `brave-otter-4821`. Имя нельзя выбрать или поменять, но оно остаётся за аккаунтом бесплатно. В этом проекте используется зона `ru.tuna.am`, например `brave-otter-4821.ru.tuna.am`.
+2. Откройте в кабинете раздел **Domains** и скопируйте выданный бесплатный адрес целиком. Не собирайте hostname по шаблону или суффиксу: используйте точное значение из Tuna. Текущий адрес этого проекта указан в `push-config.js`.
 3. Откройте [API keys](https://my.tuna.am/api_keys?lang=en) и создайте отдельный ключ для SatxCloud. Выберите шаблон **For tunnels** или включите разрешение **Run tunnels** (`tunnels:connect`). Скопируйте ключ вида `tak_…` в секретное хранилище SatxCloud; не добавляйте его в Git.
 4. Важно: актуальный Tuna CLI использует **`TUNA_API_KEY`**. Старые `tt_…` токены, `TUNA_TOKEN`, `--token` и `tuna config save-token` ещё поддерживаются, но уже помечены устаревшими. Для серверной установки ниже используется текущий API key через окружение — он не попадает в аргументы процесса и историю shell.
 
-Синтаксис постоянного адреса проверен по [официальной документации HTTP-туннеля](https://tuna.am/en/docs/tunnels/http/): `tuna http 28561 --subdomain=brave-otter-4821`. Бесплатный адрес уже привязан к аккаунту; платная подписка для этого одного постоянного адреса не нужна.
+Синтаксис постоянного адреса проверен по [официальной документации HTTP-туннеля](https://tuna.am/en/docs/tunnels/http/): `tuna http 28561 --subdomain="$TUNA_SUBDOMAIN"`. Бесплатный адрес уже привязан к аккаунту; платная подписка для этого одного постоянного адреса не нужна.
 
 ## 3. Запуск Rust API через Tuna
 
@@ -37,7 +37,7 @@ YAML-конфиг и JSON credentials туннеля больше не нужн�
 tuna http 28561 --subdomain="$TUNA_SUBDOMAIN" --inspect=false
 ```
 
-`TUNA_API_KEY` передаётся клиенту только как переменная окружения. `--inspect=false` отключает инспектор Tuna, который хранит историю запросов в RAM (до 256 МБ), а `TUNA_TUI=0` оставляет обычный режим логов. Не добавляйте `--cors`: CORS и preflight-запросы должны обрабатываться Rust API с точным allowlist, а не wildcard-ответом туннеля.
+`TUNA_API_KEY` передаётся клиенту только как переменная окружения. Фронтенд добавляет `tuna-skip-browser-warning: true` к API-запросам, чтобы бесплатный Tuna не возвращал браузерную страницу-предупреждение вместо ответа API. Rust CORS разрешает этот заголовок и всегда включает оба production-origin; `ALLOWED_ORIGINS` добавляет необязательные адреса вроде localhost. `--inspect=false` отключает инспектор Tuna, который хранит историю запросов в RAM (до 256 МБ), а `TUNA_TUI=0` оставляет обычный режим логов. Не добавляйте `--cors`: CORS и preflight-запросы должны обрабатываться Rust API с точным allowlist, а не wildcard-ответом туннеля.
 
 ## 4. Сборка и артефакт GitHub Actions
 
@@ -67,32 +67,38 @@ TUNA_API_KEY=tak_ваш_ключ_с_правом_Run_tunnels
 TUNA_SUBDOMAIN=имя-из-раздела-Domains
 ```
 
-В `TUNA_SUBDOMAIN` указывается только метка (например `brave-otter-4821`), **без** `.ru.tuna.am`. Оставьте `HOST=127.0.0.1`, `PORT=28561` и `ALLOWED_ORIGINS=https://beacon.testylemonad.ru,https://testylemonad.ru`; для локальной разработки допустимо добавить `http://localhost:8000`, но на production он не нужен. Остальные Firebase/S3 переменные остаются прежними. Предпочтительно хранить файл с правами `600` или задавать секреты через защищённые переменные панели.
+В `TUNA_SUBDOMAIN` указывается только метка, которую запрашивает Tuna CLI, не полный hostname/zone. Оставьте `HOST=127.0.0.1`, `PORT=28561` и `ALLOWED_ORIGINS=https://beacon.testylemonad.ru,https://testylemonad.ru`; для локальной разработки допустимо добавить `http://localhost:8000`, но на production он не нужен. Остальные Firebase/S3 переменные остаются прежними. Предпочтительно хранить файл с правами `600` или задавать секреты через защищённые переменные панели.
 
 Команду запуска в панели SatxCloud **не меняйте**: оставьте существующую `cargo run --release`. Для этого в `/home/container` должны лежать `Cargo.toml` и `src/main.rs` от `server-launcher`; именно фиксированный Cargo-запуск компилирует лёгкий лаунчер на стандартной библиотеке Rust. API и клиент Tuna уже скомпилированы/скачаны в CI и повторно на сервере не собираются. Лаунчер сам выставляет `755` для `beacon-api` и `tuna`, наследует логи и завершает второй процесс при выходе одного из них. Для контейнера оставьте restart policy.
 
 После проверки нового адреса удалите с сервера старые `cloudflared`, `config.yml` и `tunnel-credentials.json`. Удалите из панели и `.env` всё, что относится к прежнему туннелю: `CF_TUNNEL_TOKEN`, `TUNNEL_TRANSPORT_PROTOCOL` и другие `CLOUDFLARED_*` переменные, если они были заданы. Старый `TUNA_TOKEN` тоже не оставляйте: используйте `TUNA_API_KEY`.
 
-Во фронтенде базовый адрес один раз задаётся в `push-config.js`. После получения адреса замените `replace-me` на значение `TUNA_SUBDOMAIN`, например:
+Публичный адрес API задаётся один раз в `push-config.js`; сейчас там указан адрес Tuna `https://noble-salmon-9304.a.tuna.free`. Если адрес изменится, замените только `apiBaseUrl` на полный URL из кабинета Tuna, без завершающего `/`. Функция `apiUrl()` дополнительно нормализует слеши, поэтому запросы всегда идут на `/api/...`, а не на `//api/...`.
 
-```js
-export const apiBaseUrl = 'https://brave-otter-4821.ru.tuna.am';
-```
-
-`services/push.js` и `services/media.js` уже читают `apiBaseUrl` из этого конфига, поэтому отдельные URL менять не требуется. После изменения опубликуйте новую статику. CORS origin остаётся доменом сайта (`beacon.testylemonad.ru` или `testylemonad.ru`), а не доменом Tuna: браузер отправляет Origin сайта, даже если API находится на `*.ru.tuna.am`.
+`services/push.js` и `services/media.js` используют `apiUrl()` из этого конфига, поэтому отдельные URL менять не требуется. После изменения опубликуйте новую статику. CORS origin остаётся доменом сайта (`beacon.testylemonad.ru` или `testylemonad.ru`), а не доменом Tuna: браузер отправляет Origin сайта, даже если API находится на домене Tuna.
 
 ## 6. Проверка по шагам (на временных аккаунтах/чатах)
 
 1. В консоли SatxCloud проверьте `Beacon API listening on 127.0.0.1:28561` и старт Tuna без ошибок авторизации/поддомена.
-2. На сервере проверьте `curl -i http://127.0.0.1:28561/health`. Снаружи замените placeholder на метку из кабинета и проверьте `curl -i "https://<ваш-поддомен>.ru.tuna.am/health"`. Ожидается 200 и `{"status":"ok"}`.
-3. Проверьте CORS/preflight (подставьте реальное имя из кабинета):
+2. На сервере проверьте `curl -i http://127.0.0.1:28561/health`. Снаружи проверьте `curl -i "https://<API-host из push-config.js>/health"`. Ожидается 200 и `{"status":"ok"}`.
+3. Проверьте CORS/preflight (в URL подставьте текущий API host из `push-config.js`):
    ```sh
-   curl -i -X OPTIONS "https://<ваш-поддомен>.ru.tuna.am/api/notify" \
+   curl -i -X OPTIONS "https://<API-host>/api/presign-upload" \
      -H 'Origin: https://beacon.testylemonad.ru' \
      -H 'Access-Control-Request-Method: POST' \
-     -H 'Access-Control-Request-Headers: authorization,content-type'
+     -H 'Access-Control-Request-Headers: authorization,content-type,tuna-skip-browser-warning'
    ```
-   В ответе должен быть `Access-Control-Allow-Origin: https://beacon.testylemonad.ru`. Повторите с `https://testylemonad.ru`; неизвестный Origin не должен получать разрешающий заголовок. `OPTIONS` обрабатывает Rust API, поскольку флаг Tuna `--cors` не включён.
+   В ответе должны быть `Access-Control-Allow-Origin: https://beacon.testylemonad.ru`, разрешённый метод `POST` и все три запрошенных заголовка. Повторите с `https://testylemonad.ru`; неизвестный Origin не должен получать разрешающий заголовок. Отдельно проверьте preflight для GET политики и реальный GET-ответ:
+   ```sh
+   curl -i -X OPTIONS "https://<API-host>/api/media-policy" \
+     -H 'Origin: https://beacon.testylemonad.ru' \
+     -H 'Access-Control-Request-Method: GET' \
+     -H 'Access-Control-Request-Headers: tuna-skip-browser-warning'
+   curl -i "https://<API-host>/api/media-policy" \
+     -H 'Origin: https://beacon.testylemonad.ru' \
+     -H 'tuna-skip-browser-warning: true'
+   ```
+   GET preflight должен разрешить заголовок `tuna-skip-browser-warning`; реальный GET — вернуть `Access-Control-Allow-Origin`. `OPTIONS` обрабатывает Rust API, поскольку флаг Tuna `--cors` не включён.
 4. POST `{ "chatId": "test", "messageId": "test" }` без Authorization должен дать 401. Поддельный, просроченный JWT или другой `aud`/`iss` — тоже 401; корректный JWT, но чужое сообщение/чат — 403. Не копируйте реальные ID tokens в отчёты.
 5. Два тестовых аккаунта A/B в двух профилях браузера. B → Настройки → Уведомления → Включить/Разрешить. В DevTools проверьте активный worker и отсутствие ошибок Firebase. В RTDB у B появляется `/fcmTokens/B/<hash>`.
 6. Через Rules Playground / Emulator проверьте: B читает/пишет свои токены; A не может читать/писать B; неавторизованный пользователь тоже. Чтение всего `/fcmTokens` запрещено. Старое публичное `/users` не содержит токенов. JSON-парсинг файла сам по себе не проверяет семантику правил.

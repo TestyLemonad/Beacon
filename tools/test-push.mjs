@@ -98,3 +98,11 @@ const pushSource = await readFile('services/push.js', 'utf8');
 assert.ok(pushSource.includes("updateViaCache: 'none'"));
 assert.ok(pushSource.includes('serviceWorkerRegistration: reg'));
 console.log('PASS: worker activation and notification copy regression');
+
+// Tuna API paths must not contain a double slash if the configured base has a trailing slash.
+const apiConfigSource = await readFile('push-config.js', 'utf8');
+const apiConfig = await import(`data:text/javascript;base64,${Buffer.from(apiConfigSource).toString('base64')}`);
+assert.equal(apiConfig.apiUrl('/api/media-policy'), `${apiConfig.apiBaseUrl}/api/media-policy`);
+assert.equal(apiConfig.apiUrl('///api/presign-upload'), `${apiConfig.apiBaseUrl}/api/presign-upload`);
+assert.ok(!apiConfig.apiUrl('/api/notify').includes('//api/'));
+console.log('PASS: Tuna API URL normalization prevents //api paths');
