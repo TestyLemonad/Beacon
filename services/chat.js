@@ -1,4 +1,4 @@
-import { notifyMessage } from './push.js?v=26.12.01.01';
+import { notifyMessage } from './push.js?v=26.12.01.02';
 /**
  * Beacon — сервис чатов, профилей и сообщений.
  *
@@ -70,7 +70,7 @@ import {
   runTransaction,
   increment,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { auth, db } from '../firebase-config.js?v=26.12.01.01';
+import { auth, db } from '../firebase-config.js?v=26.12.01.02';
 
 /** Сколько сообщений подгружать в историю чата (пагинация). */
 export const MESSAGES_PAGE_SIZE = 50;
@@ -2602,25 +2602,40 @@ export function canVoteInChat(chat, uid, isMember = false) {
  * options.replyTo       — { msgId, sender, text } для ответа на сообщение;
  * options.forwardedFrom — { uid, name } для пересланного сообщения;
  * options.savedFrom     — { chatId, chatTitle, msgId, sender, text } для закладки.
+/** Короткое превью вложения для списка чатов и цитат. */
+export function attachmentPreviewText(attachment) {
+  if (!attachment) return '';
+  const mime = String(attachment.mime || '').toLowerCase();
+  if (mime.startsWith('image/')) return '📷 Фото';
+  if (mime.startsWith('audio/')) return '🎵 Аудио';
+  if (mime.startsWith('video/')) return '🎬 Видео';
+  return `📎 ${attachment.name || 'Файл'}`;
+}
+
+/**
+ * Отправить сообщение (текст и/или вложение).
  *
- * @returns {Promise<string|null>} id созданного сообщения (null, если текст пустой)
+ * @returns {Promise<string|null>} id созданного сообщения (null, если нет ни текста, ни вложения)
  */
 export async function sendMessage(chatId, senderUid, text, options = {}) {
   if (!chatId || !senderUid) throw new Error('Не указан чат или отправитель');
 
   const body = String(text || '').trim();
-  if (!body) return null;
+  const attachment = options.attachment || null;
+  if (!body && !attachment) return null;
 
   const timestamp = nowSeconds();
   const messageId = push(ref(db, `messages/${chatId}`)).key;
   const message = { sender: senderUid, text: body, timestamp };
+  if (attachment) message.attachment = attachment;
   if (options.replyTo) message.replyTo = options.replyTo;
   if (options.forwardedFrom) message.forwardedFrom = options.forwardedFrom;
   if (options.savedFrom) message.savedFrom = options.savedFrom;
 
+  const lastText = body || attachmentPreviewText(attachment);
   const updates = {
     [`messages/${chatId}/${messageId}`]: message,
-    [`chats/${chatId}/lastMessage`]: { text: body, sender: senderUid, timestamp },
+    [`chats/${chatId}/lastMessage`]: { text: lastText, sender: senderUid, timestamp },
   };
 
   await update(ref(db), updates);

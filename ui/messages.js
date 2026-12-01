@@ -1,14 +1,15 @@
-import * as Chat from '../services/chat.js?v=26.12.01.01';
-import * as Emoji from '../emoji.js?v=26.12.01.01';
-import { buildUnreadDivider, renderPinBar, selectChat } from './chat-view.js?v=26.12.01.01';
-import { dom } from './dom.js?v=26.12.01.01';
-import { openCommentsModal } from './extras.js?v=26.12.01.01';
-import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.01.01';
-import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.01.01';
-import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.01.01';
-import { state } from './state.js?v=26.12.01.01';
-import { renderMessageMarkdown } from './markdown.js?v=26.12.01.01';
-import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.01.01';
+import * as Chat from '../services/chat.js?v=26.12.01.02';
+import * as Media from '../services/media.js?v=26.12.01.02';
+import * as Emoji from '../emoji.js?v=26.12.01.02';
+import { buildUnreadDivider, renderPinBar, selectChat } from './chat-view.js?v=26.12.01.02';
+import { dom } from './dom.js?v=26.12.01.02';
+import { openCommentsModal } from './extras.js?v=26.12.01.02';
+import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.01.02';
+import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.01.02';
+import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.01.02';
+import { state } from './state.js?v=26.12.01.02';
+import { renderMessageMarkdown } from './markdown.js?v=26.12.01.02';
+import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.01.02';
 
 /**
  * Лента сообщений: рендер, опросы, просмотры, комментарии
@@ -49,6 +50,7 @@ function messageBodySignature(message) {
     message.savedFrom ? JSON.stringify(message.savedFrom) : '',
     message.forwardedFrom ? JSON.stringify(message.forwardedFrom) : '',
     message.poll ? JSON.stringify(message.poll) : '',
+    message.attachment ? JSON.stringify(message.attachment) : '',
   ].join('\u0001');
   messageBodySignatureCache.set(message, signature);
   return signature;
@@ -533,9 +535,15 @@ function buildMessageElement(message, showSender) {
     bubble.append(quote);
   }
 
-  // Текст с @упоминаниями и #хэштегами либо опрос (идеи 11, 18).
-  if (message.poll) bubble.append(buildPollBlock(message));
-  else bubble.append(renderMessageMarkdown(message.text || '', openMentionOrHashtag));
+  // Текст с @упоминаниями и #хэштегами, вложение либо опрос (идеи 11, 18).
+  if (message.poll) {
+    bubble.append(buildPollBlock(message));
+  } else {
+    if (message.attachment) bubble.append(buildAttachmentBlock(message.attachment));
+    if (message.text || !message.attachment) {
+      bubble.append(renderMessageMarkdown(message.text || '', openMentionOrHashtag));
+    }
+  }
 
   // Служебная строка: закреп, «изм.», галочки/просмотры, время.
   const meta = createEl('span', 'bubble-meta');
@@ -674,5 +682,123 @@ export function resetMessages() {
   messagesObserver = null;
   messagesObserverChatId = null;
   viewsPending.clear();
+}
+
+let lightboxInitialized = false;
+
+function closeMediaLightbox() {
+  if (!dom.mediaLightbox) return;
+  dom.mediaLightbox.classList.add('hidden');
+  if (dom.mediaLightboxImg) dom.mediaLightboxImg.src = '';
+}
+
+function initMediaLightboxOnce() {
+  if (lightboxInitialized || !dom.mediaLightbox) return;
+  lightboxInitialized = true;
+  dom.mediaLightboxClose?.addEventListener('click', closeMediaLightbox);
+  dom.mediaLightbox.addEventListener('click', (event) => {
+    if (event.target === dom.mediaLightbox || event.target.classList.contains('media-lightbox-stage')) {
+      closeMediaLightbox();
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !dom.mediaLightbox.classList.contains('hidden')) {
+      closeMediaLightbox();
+    }
+  });
+}
+
+function openMediaLightbox(url, name) {
+  if (!dom.mediaLightbox || !dom.mediaLightboxImg) return;
+  initMediaLightboxOnce();
+  dom.mediaLightboxImg.src = url;
+  dom.mediaLightboxImg.alt = name || 'Изображение';
+  if (dom.mediaLightboxCaption) dom.mediaLightboxCaption.textContent = name || '';
+  if (dom.mediaLightboxDownload) {
+    dom.mediaLightboxDownload.href = url;
+    dom.mediaLightboxDownload.download = name || 'image';
+  }
+  dom.mediaLightbox.classList.remove('hidden');
+}
+
+/** Отрисовать медиа-вложение (изображение, аудио, видео, документ). */
+function buildAttachmentBlock(attachment) {
+  const wrap = createEl('div', 'bubble-attachment');
+  const url = Media.resolveAttachmentUrl(attachment);
+  const mime = String(attachment?.mime || '').toLowerCase();
+  const name = attachment?.name || 'Файл';
+  const sizeLabel = Media.formatFileSize(attachment?.size);
+
+  if (!url) {
+    wrap.append(createEl('span', 'attachment-error', `Вложение недоступно (${name})`));
+    return wrap;
+  }
+
+  if (mime.startsWith('image/')) {
+    const btn = createEl('button', 'attachment-image-btn');
+    btn.type = 'button';
+    btn.title = 'Открыть на весь экран';
+    const img = document.createElement('img');
+    img.className = 'attachment-image';
+    img.src = url;
+    img.alt = name;
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    btn.append(img);
+    btn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openMediaLightbox(url, name);
+    });
+    wrap.append(btn);
+    return wrap;
+  }
+
+  if (mime.startsWith('audio/')) {
+    const box = createEl('div', 'attachment-audio');
+    const audio = document.createElement('audio');
+    audio.controls = true;
+    audio.preload = 'metadata';
+    audio.src = url;
+    const meta = createEl('div', 'attachment-media-meta', `${name} · ${sizeLabel}`);
+    box.append(audio, meta);
+    wrap.append(box);
+    return wrap;
+  }
+
+  if (mime.startsWith('video/')) {
+    const box = createEl('div', 'attachment-video');
+    const video = document.createElement('video');
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    video.src = url;
+    const meta = createEl('div', 'attachment-media-meta', `${name} · ${sizeLabel}`);
+    box.append(video, meta);
+    wrap.append(box);
+    return wrap;
+  }
+
+  // Документ / произвольный файл.
+  const card = createEl('div', 'attachment-doc');
+  const icon = createEl('div', 'attachment-doc-icon', '📄');
+  const info = createEl('div', 'attachment-doc-info');
+  info.append(
+    createEl('div', 'attachment-doc-name', name),
+    createEl('div', 'attachment-doc-size', sizeLabel),
+  );
+  const download = document.createElement('a');
+  download.className = 'attachment-doc-download';
+  download.href = url;
+  download.download = name;
+  download.target = '_blank';
+  download.rel = 'noopener';
+  download.title = 'Скачать файл';
+  download.setAttribute('aria-label', `Скачать ${name}`);
+  download.textContent = '⬇';
+  download.addEventListener('click', (event) => event.stopPropagation());
+
+  card.append(icon, info, download);
+  wrap.append(card);
+  return wrap;
 }
 

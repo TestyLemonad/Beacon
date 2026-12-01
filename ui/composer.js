@@ -1,10 +1,11 @@
-import * as Chat from '../services/chat.js?v=26.12.01.01';
-import * as Emoji from '../emoji.js?v=26.12.01.01';
-import { dom } from './dom.js?v=26.12.01.01';
-import { toggleReaction } from './message-menu.js?v=26.12.01.01';
-import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.12.01.01';
-import { state } from './state.js?v=26.12.01.01';
-import { isTouchDevice, toast } from './utils.js?v=26.12.01.01';
+import * as Chat from '../services/chat.js?v=26.12.01.02';
+import * as Media from '../services/media.js?v=26.12.01.02';
+import * as Emoji from '../emoji.js?v=26.12.01.02';
+import { dom } from './dom.js?v=26.12.01.02';
+import { toggleReaction } from './message-menu.js?v=26.12.01.02';
+import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.12.01.02';
+import { state } from './state.js?v=26.12.01.02';
+import { isTouchDevice, toast } from './utils.js?v=26.12.01.02';
 
 /**
  * Поле ввода, черновики, отправка, ответ и редактирование
@@ -15,6 +16,65 @@ import { isTouchDevice, toast } from './utils.js?v=26.12.01.01';
 let typingTimer = null;             // таймер «печатает…» (сброс после паузы)
 let typingLastSent = 0;             // когда последний раз писали «печатает…» (unix-секунды)
 let composerMeasure = { value: null, width: -1 }; // кэш замеров поля ввода
+let pendingAttachment = null;       // { file, objectUrl, compressible }
+let isUploadingAttachment = false;  // блокировка повторной отправки во время загрузки
+
+/** Очистить выбранное вложение в композере. */
+export function clearPendingAttachment() {
+  if (pendingAttachment?.objectUrl) {
+    URL.revokeObjectURL(pendingAttachment.objectUrl);
+  }
+  pendingAttachment = null;
+  if (dom.attachInput) dom.attachInput.value = '';
+  if (dom.composerAttachment) dom.composerAttachment.classList.add('hidden');
+  if (dom.composerAttachmentThumb) dom.composerAttachmentThumb.innerHTML = '';
+  if (dom.composerAttachmentProgress) dom.composerAttachmentProgress.classList.add('hidden');
+  if (dom.composerAttachmentProgressBar) dom.composerAttachmentProgressBar.style.width = '0%';
+}
+
+/** Выбрать файл для прикрепления к сообщению. */
+function selectAttachmentFile(file) {
+  if (!file || !state.activeChatId || !state.user) return;
+  const chat = state.chats.get(state.activeChatId);
+  if (!Chat.canPostToChat(chat, state.user.uid)) {
+    toast('В этот чат нельзя отправлять файлы', 'error');
+    return;
+  }
+  try {
+    Media.validateAttachmentFile(file);
+  } catch (error) {
+    toast(error.message || 'Файл не подходит для отправки', 'error');
+    return;
+  }
+
+  clearPendingAttachment();
+  const compressible = Media.isCompressibleImage(file);
+  const isImage = (file.type || '').toLowerCase().startsWith('image/');
+  const objectUrl = isImage ? URL.createObjectURL(file) : null;
+  pendingAttachment = { file, objectUrl, compressible };
+
+  dom.composerAttachmentThumb.innerHTML = '';
+  if (objectUrl) {
+    const img = document.createElement('img');
+    img.src = objectUrl;
+    img.alt = file.name || 'Изображение';
+    dom.composerAttachmentThumb.append(img);
+  } else {
+    dom.composerAttachmentThumb.textContent = file.type?.startsWith('audio/')
+      ? '🎵'
+      : file.type?.startsWith('video/')
+        ? '🎬'
+        : '📎';
+  }
+
+  dom.composerAttachmentName.textContent = file.name || 'Файл';
+  dom.composerAttachmentMeta.textContent = Media.formatFileSize(file.size);
+  dom.composerAttachmentCompressLabel.classList.toggle('hidden', !compressible);
+  dom.composerAttachmentCompress.checked = compressible;
+  dom.composerAttachmentProgress.classList.add('hidden');
+  dom.composerAttachmentProgressBar.style.width = '0%';
+  dom.composerAttachment.classList.remove('hidden');
+}
 
 /** Сбросить «печатает…» для чата, из которого уходим. */
 export function clearOwnTyping() {
@@ -181,45 +241,81 @@ function notifyTyping() {
 
 async function handleSendMessage(event) {
   event.preventDefault();
-  if (!state.activeChatId || !state.user) return;
+  if (!state.activeChatId || !state.user || isUploadingAttachment) return;
 
   const text = dom.messageInput.value;
-  if (!text.trim()) return;
+  const attachmentState = pendingAttachment;
+  if (!text.trim() && !attachmentState) return;
 
   const chat = state.chats.get(state.activeChatId);
   if (!Chat.canPostToChat(chat, state.user.uid)) return;
 
   const mode = state.composerMode;
+  const chatId = state.activeChatId;
+
+  // Если прикреплён файл — сначала загружаем его в Cloud.ru с отображением прогресса.
+  let uploadedAttachment = null;
+  if (attachmentState && mode?.type !== 'edit') {
+    isUploadingAttachment = true;
+    dom.composerAttachmentProgress.classList.remove('hidden');
+    dom.composerAttachmentProgressBar.style.width = '5%';
+    dom.composerAttachmentCancel.disabled = true;
+    dom.sendBtn.disabled = true;
+    try {
+      uploadedAttachment = await Media.uploadAttachment(chatId, attachmentState.file, {
+        compress: Boolean(attachmentState.compressible && dom.composerAttachmentCompress?.checked),
+        onProgress: (pct) => {
+          dom.composerAttachmentProgressBar.style.width = `${Math.max(5, pct)}%`;
+        },
+      });
+    } catch (error) {
+      console.error(error);
+      toast(error.message || 'Не удалось загрузить файл', 'error');
+      dom.composerAttachmentProgress.classList.add('hidden');
+      dom.composerAttachmentProgressBar.style.width = '0%';
+      dom.composerAttachmentCancel.disabled = false;
+      dom.sendBtn.disabled = false;
+      isUploadingAttachment = false;
+      return;
+    }
+    dom.composerAttachmentCancel.disabled = false;
+    dom.sendBtn.disabled = false;
+    isUploadingAttachment = false;
+    clearPendingAttachment();
+  }
 
   // Оптимистично очищаем поле; при ошибке вернём текст обратно.
   dom.messageInput.value = '';
   autoGrowComposer();
   clearOwnTyping();
-  if (mode?.type !== 'edit') clearDraft(state.activeChatId);
+  if (mode?.type !== 'edit') clearDraft(chatId);
   dom.composerContext.classList.add('hidden');
   state.composerMode = null;
   state.stickToBottom = true;
 
   try {
     if (mode?.type === 'edit') {
-      await Chat.editMessage(state.activeChatId, mode.message.id, state.user.uid, text);
+      await Chat.editMessage(chatId, mode.message.id, state.user.uid, text);
     } else if (mode?.type === 'reply') {
-      await Chat.sendMessage(state.activeChatId, state.user.uid, text, {
+      await Chat.sendMessage(chatId, state.user.uid, text, {
+        attachment: uploadedAttachment,
         replyTo: {
           msgId: mode.message.id,
           sender: mode.message.sender,
-          text: Chat.messageSnippet(mode.message.text),
+          text: Chat.messageSnippet(mode.message.text || Chat.attachmentPreviewText(mode.message.attachment)),
         },
       });
     } else {
-      await Chat.sendMessage(state.activeChatId, state.user.uid, text);
+      await Chat.sendMessage(chatId, state.user.uid, text, {
+        attachment: uploadedAttachment,
+      });
     }
   } catch (error) {
     console.error(error);
     toast(mode?.type === 'edit' ? 'Не удалось изменить сообщение' : 'Не удалось отправить сообщение', 'error');
     dom.messageInput.value = text;
     autoGrowComposer();
-    if (mode?.type !== 'edit') saveDraft(state.activeChatId, text);
+    if (mode?.type !== 'edit') saveDraft(chatId, text);
     if (mode) {
       state.composerMode = mode;
       dom.composerContext.classList.remove('hidden');
@@ -302,9 +398,63 @@ export function initComposer() {
     if (dom.messageInput.value.trim()) notifyTyping();
     if (!state.composerMode) saveDraft(state.activeChatId, dom.messageInput.value);
   });
-  dom.messageInput.addEventListener('paste', () => {
+  dom.messageInput.addEventListener('paste', (event) => {
+    const files = event.clipboardData?.files;
+    if (files && files.length > 0) {
+      event.preventDefault();
+      selectAttachmentFile(files[0]);
+      return;
+    }
     window.setTimeout(autoGrowComposer, 0);
   });
+
+  if (dom.attachBtn && dom.attachInput) {
+    dom.attachBtn.addEventListener('click', () => {
+      if (!state.activeChatId || !state.user || isUploadingAttachment) return;
+      dom.attachInput.click();
+    });
+    dom.attachInput.addEventListener('change', () => {
+      const file = dom.attachInput.files?.[0];
+      if (file) selectAttachmentFile(file);
+    });
+  }
+
+  if (dom.composerAttachmentCancel) {
+    dom.composerAttachmentCancel.addEventListener('click', () => {
+      if (!isUploadingAttachment) clearPendingAttachment();
+    });
+  }
+
+  // Drag-and-Drop файлов на область чата.
+  const dropZone = dom.chatView || dom.messageForm?.parentElement;
+  if (dropZone && dom.dropOverlay) {
+    let dragDepth = 0;
+    const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
+    dropZone.addEventListener('dragenter', (event) => {
+      if (!state.activeChatId || !hasFiles(event)) return;
+      event.preventDefault();
+      dragDepth += 1;
+      dom.dropOverlay.classList.remove('hidden');
+    });
+    dropZone.addEventListener('dragover', (event) => {
+      if (!state.activeChatId || !hasFiles(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+    });
+    dropZone.addEventListener('dragleave', (event) => {
+      if (!hasFiles(event)) return;
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) dom.dropOverlay.classList.add('hidden');
+    });
+    dropZone.addEventListener('drop', (event) => {
+      dragDepth = 0;
+      dom.dropOverlay.classList.add('hidden');
+      if (!state.activeChatId || !hasFiles(event)) return;
+      event.preventDefault();
+      const file = event.dataTransfer?.files?.[0];
+      if (file) selectAttachmentFile(file);
+    });
+  }
 
   dom.composerContextCancel.addEventListener('click', cancelComposerMode);
 }

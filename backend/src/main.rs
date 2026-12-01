@@ -1,10 +1,15 @@
 use axum::{extract::{DefaultBodyLimit, State}, http::{header, HeaderMap, HeaderValue, Method, StatusCode}, routing::{get, post}, Json, Router};
 use jsonwebtoken::{decode, decode_header, encode, jwk::JwkSet, Algorithm, DecodingKey, EncodingKey, Header, Validation};
+use s3::{creds::Credentials, Bucket, Region};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, env, sync::Arc, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use tokio::sync::{Mutex, Semaphore};
 use tower_http::cors::CorsLayer;
+use uuid::Uuid;
+
+const MAX_FILE_SIZE: u64 = 52_428_800; // 50 MiB
+const PRESIGN_EXPIRY_SECS: u32 = 300; // 5 minutes
 
 type Error = (StatusCode, &'static str);
 type Result<T> = std::result::Result<T, Error>;
@@ -12,12 +17,124 @@ fn upstream(_: impl std::fmt::Display) -> Error { (StatusCode::BAD_GATEWAY, "Fir
 fn forbidden() -> Error { (StatusCode::FORBIDDEN, "Forbidden") }
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() }
 fn valid_id(s: &str) -> bool { !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') }
+
+/// Converts Unix timestamp (seconds) to UTC (year, month 1..=12) using Howard Hinnant's civil-from-days algorithm.
+fn utc_year_month(unix_secs: u64) -> (i32, u32) {
+    let z = (unix_secs / 86_400) as i64 + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    (year as i32, m as u32)
+}
+
+fn is_blocked_ext(ext: &str) -> bool {
+    matches!(
+        ext,
+        "exe" | "bat" | "cmd" | "com" | "msi" | "sh" | "bash" | "ps1" | "vbs"
+            | "js" | "mjs" | "cjs" | "html" | "htm" | "xhtml" | "svg" | "swf"
+            | "scr" | "pif" | "dll" | "jar"
+    )
+}
+
+fn is_blocked_mime(mime: &str) -> bool {
+    let lower = mime.trim().to_ascii_lowercase();
+    let base = lower.split(';').next().unwrap_or("").trim();
+    if base.is_empty() || base.len() > 128 || !base.contains('/') {
+        return true;
+    }
+    matches!(
+        base,
+        "text/html"
+            | "application/xhtml+xml"
+            | "image/svg+xml"
+            | "application/x-msdownload"
+            | "application/x-msdos-program"
+            | "application/x-sh"
+            | "application/x-shellscript"
+            | "application/javascript"
+            | "text/javascript"
+            | "application/x-executable"
+            | "application/x-dosexec"
+            | "application/x-bat"
+            | "application/x-msi"
+            | "application/java-archive"
+    ) || base.starts_with("text/html")
+        || base.starts_with("image/svg")
+}
+
+fn ext_from_mime(mime: &str) -> &'static str {
+    let lower = mime.trim().to_ascii_lowercase();
+    let base = lower.split(';').next().unwrap_or("").trim();
+    match base {
+        "image/webp" => "webp",
+        "image/jpeg" => "jpg",
+        "image/png" => "png",
+        "image/gif" => "gif",
+        "image/avif" => "avif",
+        "audio/webm" => "webm",
+        "audio/ogg" => "ogg",
+        "audio/mpeg" => "mp3",
+        "audio/mp4" => "m4a",
+        "audio/wav" => "wav",
+        "video/mp4" => "mp4",
+        "video/webm" => "webm",
+        "video/quicktime" => "mov",
+        "application/pdf" => "pdf",
+        "application/zip" => "zip",
+        "text/plain" => "txt",
+        _ => "bin",
+    }
+}
+
+fn sanitize_ext(file_name: &str, content_type: &str) -> Result<String> {
+    if is_blocked_mime(content_type) {
+        return Err((StatusCode::BAD_REQUEST, "Unsupported or unsafe content type"));
+    }
+    let raw_ext = file_name
+        .rsplit('.')
+        .next()
+        .filter(|_| file_name.contains('.'))
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty() && s.len() <= 10 && s.bytes().all(|b| b.is_ascii_alphanumeric()));
+
+    if let Some(ext) = raw_ext {
+        if is_blocked_ext(&ext) {
+            return Err((StatusCode::BAD_REQUEST, "Unsafe file extension"));
+        }
+        return Ok(ext);
+    }
+    Ok(ext_from_mime(content_type).to_owned())
+}
+
+fn attachment_preview(msg: &Value) -> &'static str {
+    let mime = msg["attachment"]["mime"].as_str().unwrap_or("");
+    if mime.starts_with("image/") {
+        "📷 Фото"
+    } else if mime.starts_with("audio/") {
+        "🎵 Аудио"
+    } else if mime.starts_with("video/") {
+        "🎬 Видео"
+    } else if msg["attachment"].is_object() {
+        "📎 Файл"
+    } else {
+        "Новое сообщение"
+    }
+}
+
 #[derive(Deserialize)]
 struct Account { project_id: String, client_email: String, private_key: String }
 struct App {
     http: reqwest::Client, account: Account, key: EncodingKey, project: String, database: String,
+    s3: Option<Box<Bucket>>,
     oauth: Mutex<Option<(String, Instant)>>, keys: Mutex<Option<(JwkSet, Instant)>>,
-    recent: Mutex<HashMap<String, Instant>>, rate: Mutex<HashMap<String, Instant>>, slots: Semaphore,
+    recent: Mutex<HashMap<String, Instant>>, rate: Mutex<HashMap<String, Instant>>,
+    presign_rate: Mutex<HashMap<String, Instant>>,
+    slots: Semaphore,
 }
 impl App {
     async fn access(&self) -> Result<String> {
@@ -70,13 +187,77 @@ impl App {
         }
         serde_json::from_slice(&body).map_err(upstream)
     }
+    async fn check_active_user(&self, uid: &str, token: &str) -> Result<()> {
+        if !self.read(&format!("banned_users/{uid}"), token).await?.is_null()
+            || !self.read(&format!("deleted_users/{uid}"), token).await?.is_null()
+            || self.read(&format!("users/{uid}/deleted"), token).await? == true
+        {
+            return Err(forbidden());
+        }
+        Ok(())
+    }
 }
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Notify { chat_id: String, message_id: String }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PresignRequest {
+    chat_id: String,
+    file_name: String,
+    content_type: String,
+    file_size: u64,
+}
+
 fn member(chat: &Value, uid: &str) -> bool {
     chat["owner"].as_str() == Some(uid) || ["users", "admins", "subscribers"].iter().any(|k| chat[*k][uid] == true)
 }
+
+async fn presign_upload(State(s): State<Arc<App>>, headers: HeaderMap, Json(req): Json<PresignRequest>) -> Result<Json<Value>> {
+    let _permit = s.slots.try_acquire().map_err(|_| (StatusCode::TOO_MANY_REQUESTS, "Busy"))?;
+    let Some(bucket) = s.s3.as_ref() else {
+        return Err((StatusCode::SERVICE_UNAVAILABLE, "S3 storage is not configured"));
+    };
+    let uid = s.uid(&headers).await?;
+    if !valid_id(&req.chat_id) {
+        return Err((StatusCode::BAD_REQUEST, "Invalid chatId"));
+    }
+    if req.file_size == 0 || req.file_size > MAX_FILE_SIZE {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "File size must be between 1 byte and 50 MiB"));
+    }
+    if req.file_name.is_empty() || req.file_name.len() > 255 {
+        return Err((StatusCode::BAD_REQUEST, "Invalid fileName"));
+    }
+    let ext = sanitize_ext(&req.file_name, &req.content_type)?;
+    {
+        let mut rate = s.presign_rate.lock().await;
+        rate.retain(|_, t| t.elapsed() < Duration::from_secs(2));
+        if rate.contains_key(&uid) {
+            return Err((StatusCode::TOO_MANY_REQUESTS, "Try later"));
+        }
+        rate.insert(uid.clone(), Instant::now());
+    }
+    let token = s.access().await?;
+    s.check_active_user(&uid, &token).await?;
+    let chat = s.read(&format!("chats/{}", req.chat_id), &token).await?;
+    if !member(&chat, &uid) {
+        return Err(forbidden());
+    }
+    let (year, month) = utc_year_month(now());
+    let path = format!("{year:04}/{month:02}/{}.{ext}", Uuid::new_v4());
+    let upload_url = bucket
+        .presign_put(&path, PRESIGN_EXPIRY_SECS, None, None)
+        .await
+        .map_err(|_| (StatusCode::BAD_GATEWAY, "Failed to generate presigned URL"))?;
+    Ok(Json(json!({
+        "uploadUrl": upload_url,
+        "path": path,
+        "storage": "s3"
+    })))
+}
+
 async fn notify(State(s): State<Arc<App>>, headers: HeaderMap, Json(n): Json<Notify>) -> Result<Json<Value>> {
     let _permit = s.slots.try_acquire().map_err(|_| (StatusCode::TOO_MANY_REQUESTS, "Busy"))?;
     let uid = s.uid(&headers).await?;
@@ -88,9 +269,7 @@ async fn notify(State(s): State<Arc<App>>, headers: HeaderMap, Json(n): Json<Not
         rate.insert(uid.clone(), Instant::now());
     }
     let token = s.access().await?;
-    if !s.read(&format!("banned_users/{uid}"), &token).await?.is_null()
-        || !s.read(&format!("deleted_users/{uid}"), &token).await?.is_null()
-        || s.read(&format!("users/{uid}/deleted"), &token).await? == true { return Err(forbidden()); }
+    s.check_active_user(&uid, &token).await?;
     let chat = s.read(&format!("chats/{}", n.chat_id), &token).await?;
     let msg = s.read(&format!("messages/{}/{}", n.chat_id, n.message_id), &token).await?;
     if !member(&chat, &uid) || msg["sender"].as_str() != Some(&uid)
@@ -122,7 +301,14 @@ async fn notify(State(s): State<Arc<App>>, headers: HeaderMap, Json(n): Json<Not
             if !valid_id(id) { continue; }
             let Some(fcm) = device["token"].as_str() else { continue; };
             if device["focused"] == true && device["chatId"] == n.chat_id && now().saturating_sub(device["updatedAt"].as_u64().unwrap_or(0)) < 90 { continue; }
-            let preview = if settings["preview"] == false { "Новое сообщение" } else { msg["text"].as_str().unwrap_or("Новое сообщение") };
+            let preview = if settings["preview"] == false {
+                "Новое сообщение"
+            } else {
+                match msg["text"].as_str().map(str::trim).filter(|t| !t.is_empty()) {
+                    Some(text) => text,
+                    None => attachment_preview(&msg),
+                }
+            };
             let body: String = preview.chars().take(180).collect();
             let response = s.http.post(format!("https://fcm.googleapis.com/v1/projects/{}/messages:send", s.project)).bearer_auth(&token).json(&json!({"message": {
                 "token": fcm, "data": {"title": "Beacon", "body": body, "chatId": n.chat_id, "messageId": n.message_id, "uid": recipient, "silent": if settings["sound"] == false {"true"} else {"false"}},
@@ -137,6 +323,26 @@ async fn notify(State(s): State<Arc<App>>, headers: HeaderMap, Json(n): Json<Not
     }
     Ok(Json(json!({"sent": sent, "failed": failed})))
 }
+
+fn init_s3() -> std::result::Result<Option<Box<Bucket>>, Box<dyn std::error::Error>> {
+    let bucket_name = match env::var("S3_BUCKET") {
+        Ok(v) if !v.trim().is_empty() => v.trim().to_owned(),
+        _ => return Ok(None),
+    };
+    let access_key = env::var("S3_ACCESS_KEY_ID")?;
+    let secret_key = env::var("S3_SECRET_ACCESS_KEY")?;
+    let endpoint = env::var("S3_ENDPOINT").unwrap_or_else(|_| "https://cloud.ru".into());
+    let region = env::var("S3_REGION").unwrap_or_else(|_| "ru-central-1".into());
+    let creds = Credentials::new(Some(&access_key), Some(&secret_key), None, None, None)?;
+    let bucket = Bucket::new(
+        &bucket_name,
+        Region::Custom { region, endpoint },
+        creds,
+    )?
+    .with_path_style();
+    Ok(Some(bucket))
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     dotenvy::dotenv().ok();
@@ -148,8 +354,22 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     if !database.starts_with("https://") { return Err("Database must use HTTPS".into()); }
     let origins: Vec<HeaderValue> = env::var("ALLOWED_ORIGINS")?.split(',').map(|s| s.trim().parse()).collect::<std::result::Result<_, _>>()?;
     let key = EncodingKey::from_rsa_pem(account.private_key.as_bytes())?;
-    let s = Arc::new(App { http: reqwest::Client::builder().timeout(Duration::from_secs(15)).pool_max_idle_per_host(2).build()?, account, key, project, database, oauth: Mutex::new(None), keys: Mutex::new(None), recent: Mutex::new(HashMap::new()), rate: Mutex::new(HashMap::new()), slots: Semaphore::new(2) });
-    let router = Router::new().route("/health", get(|| async { Json(json!({"status":"ok"})) })).route("/api/notify", post(notify)).layer(DefaultBodyLimit::max(4096)).layer(CorsLayer::new().allow_origin(origins).allow_methods([Method::GET, Method::POST]).allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])).with_state(s);
+    let s3 = init_s3()?;
+    let s = Arc::new(App {
+        http: reqwest::Client::builder().timeout(Duration::from_secs(15)).pool_max_idle_per_host(2).build()?,
+        account, key, project, database, s3,
+        oauth: Mutex::new(None), keys: Mutex::new(None),
+        recent: Mutex::new(HashMap::new()), rate: Mutex::new(HashMap::new()),
+        presign_rate: Mutex::new(HashMap::new()),
+        slots: Semaphore::new(2),
+    });
+    let router = Router::new()
+        .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
+        .route("/api/notify", post(notify))
+        .route("/api/presign-upload", post(presign_upload))
+        .layer(DefaultBodyLimit::max(4096))
+        .layer(CorsLayer::new().allow_origin(origins).allow_methods([Method::GET, Method::POST]).allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]))
+        .with_state(s);
     let address = format!("{}:{}", env::var("HOST").unwrap_or("127.0.0.1".into()), env::var("PORT").unwrap_or("28561".into()));
     let listener = tokio::net::TcpListener::bind(&address).await?;
     println!("Beacon API listening on {address}");
@@ -162,4 +382,22 @@ mod tests {
     use super::*;
     #[test] fn ids_reject_paths() { for id in ["", "../users", "a.b", "a/b", "a?x"] { assert!(!valid_id(id)); } assert!(valid_id("-abc_123")); }
     #[test] fn membership_requires_true() { let c = json!({"users":{"a":true,"b":false},"owner":"c"}); assert!(member(&c,"a")); assert!(member(&c,"c")); assert!(!member(&c,"b")); }
+    #[test] fn utc_dates_match() {
+        assert_eq!(utc_year_month(0), (1970, 1));
+        assert_eq!(utc_year_month(1_796_083_200), (2026, 12));
+    }
+    #[test] fn blocks_dangerous_files() {
+        assert!(sanitize_ext("evil.exe", "application/octet-stream").is_err());
+        assert!(sanitize_ext("page.html", "text/html").is_err());
+        assert!(sanitize_ext("icon.svg", "image/svg+xml").is_err());
+        assert!(sanitize_ext("script.sh", "application/x-sh").is_err());
+        assert_eq!(sanitize_ext("photo.webp", "image/webp").unwrap(), "webp");
+        assert_eq!(sanitize_ext("noext", "application/pdf").unwrap(), "pdf");
+    }
+    #[test] fn previews_attachments() {
+        assert_eq!(attachment_preview(&json!({"attachment":{"mime":"image/webp"}})), "📷 Фото");
+        assert_eq!(attachment_preview(&json!({"attachment":{"mime":"audio/ogg"}})), "🎵 Аудио");
+        assert_eq!(attachment_preview(&json!({"attachment":{"mime":"video/mp4"}})), "🎬 Видео");
+        assert_eq!(attachment_preview(&json!({"attachment":{"mime":"application/pdf"}})), "📎 Файл");
+    }
 }
