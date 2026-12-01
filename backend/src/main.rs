@@ -1,9 +1,9 @@
 use axum::{extract::{DefaultBodyLimit, State}, http::{header, HeaderMap, HeaderValue, Method, StatusCode}, routing::{get, post}, Json, Router};
 use jsonwebtoken::{decode, decode_header, encode, jwk::JwkSet, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use s3::{creds::Credentials, Bucket, Region};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::{collections::{HashMap, HashSet}, env, sync::Arc, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use std::{collections::{HashMap, HashSet}, env, path::PathBuf, sync::Arc, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use tokio::sync::{Mutex, Semaphore};
 use tower_http::cors::CorsLayer;
 use uuid::Uuid;
@@ -32,39 +32,55 @@ fn utc_year_month(unix_secs: u64) -> (i32, u32) {
     (year as i32, m as u32)
 }
 
-fn is_blocked_ext(ext: &str) -> bool {
-    matches!(
-        ext,
-        "exe" | "bat" | "cmd" | "com" | "msi" | "sh" | "bash" | "ps1" | "vbs"
-            | "js" | "mjs" | "cjs" | "html" | "htm" | "xhtml" | "svg" | "swf"
-            | "scr" | "pif" | "dll" | "jar"
-    )
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MediaPolicy {
+    #[serde(default = "default_max_file_size")]
+    max_file_size: u64,
+    #[serde(default = "default_blocked_extensions")]
+    blocked_extensions: Vec<String>,
+    #[serde(default = "default_blocked_mime_types")]
+    blocked_mime_types: Vec<String>,
 }
 
-fn is_blocked_mime(mime: &str) -> bool {
-    let lower = mime.trim().to_ascii_lowercase();
-    let base = lower.split(';').next().unwrap_or("").trim();
-    if base.is_empty() || base.len() > 128 || !base.contains('/') {
-        return true;
+fn default_max_file_size() -> u64 { MAX_FILE_SIZE }
+fn default_blocked_extensions() -> Vec<String> {
+    ["exe", "bat", "cmd", "com", "msi", "sh", "bash", "ps1", "vbs", "html", "htm", "xhtml", "svg", "swf", "scr", "pif", "dll", "jar"]
+        .into_iter().map(str::to_owned).collect()
+}
+fn default_blocked_mime_types() -> Vec<String> {
+    ["text/html", "application/xhtml+xml", "image/svg+xml", "application/x-msdownload", "application/x-msdos-program", "application/x-sh", "application/x-shellscript", "application/x-executable", "application/x-dosexec", "application/x-bat", "application/x-msi", "application/java-archive"]
+        .into_iter().map(str::to_owned).collect()
+}
+
+impl Default for MediaPolicy {
+    fn default() -> Self {
+        Self {
+            max_file_size: default_max_file_size(),
+            blocked_extensions: default_blocked_extensions(),
+            blocked_mime_types: default_blocked_mime_types(),
+        }
     }
-    matches!(
-        base,
-        "text/html"
-            | "application/xhtml+xml"
-            | "image/svg+xml"
-            | "application/x-msdownload"
-            | "application/x-msdos-program"
-            | "application/x-sh"
-            | "application/x-shellscript"
-            | "application/javascript"
-            | "text/javascript"
-            | "application/x-executable"
-            | "application/x-dosexec"
-            | "application/x-bat"
-            | "application/x-msi"
-            | "application/java-archive"
-    ) || base.starts_with("text/html")
-        || base.starts_with("image/svg")
+}
+
+impl MediaPolicy {
+    fn normalized(mut self) -> Self {
+        self.max_file_size = self.max_file_size.clamp(1, MAX_FILE_SIZE);
+        self.blocked_extensions = self.blocked_extensions.into_iter().map(|s| s.trim().trim_start_matches('.').to_ascii_lowercase()).filter(|s| !s.is_empty()).collect();
+        self.blocked_mime_types = self.blocked_mime_types.into_iter().map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()).collect();
+        self
+    }
+    fn is_blocked_ext(&self, ext: &str) -> bool {
+        self.blocked_extensions.iter().any(|b| b == ext)
+    }
+    fn is_blocked_mime(&self, mime: &str) -> bool {
+        let lower = mime.trim().to_ascii_lowercase();
+        let base = lower.split(';').next().unwrap_or("").trim();
+        if base.is_empty() || base.len() > 128 || !base.contains('/') {
+            return true;
+        }
+        self.blocked_mime_types.iter().any(|b| base == b || base.starts_with(b))
+    }
 }
 
 fn ext_from_mime(mime: &str) -> &'static str {
@@ -91,8 +107,8 @@ fn ext_from_mime(mime: &str) -> &'static str {
     }
 }
 
-fn sanitize_ext(file_name: &str, content_type: &str) -> Result<String> {
-    if is_blocked_mime(content_type) {
+fn sanitize_ext(file_name: &str, content_type: &str, policy: &MediaPolicy) -> Result<String> {
+    if policy.is_blocked_mime(content_type) {
         return Err((StatusCode::BAD_REQUEST, "Unsupported or unsafe content type"));
     }
     let raw_ext = file_name
@@ -103,7 +119,7 @@ fn sanitize_ext(file_name: &str, content_type: &str) -> Result<String> {
         .filter(|s| !s.is_empty() && s.len() <= 10 && s.bytes().all(|b| b.is_ascii_alphanumeric()));
 
     if let Some(ext) = raw_ext {
-        if is_blocked_ext(&ext) {
+        if policy.is_blocked_ext(&ext) {
             return Err((StatusCode::BAD_REQUEST, "Unsafe file extension"));
         }
         return Ok(ext);
@@ -131,6 +147,8 @@ struct Account { project_id: String, client_email: String, private_key: String }
 struct App {
     http: reqwest::Client, account: Account, key: EncodingKey, project: String, database: String,
     s3: Option<Box<Bucket>>,
+    policy_path: PathBuf,
+    policy_cache: Mutex<(Option<SystemTime>, MediaPolicy)>,
     oauth: Mutex<Option<(String, Instant)>>, keys: Mutex<Option<(JwkSet, Instant)>>,
     recent: Mutex<HashMap<String, Instant>>, rate: Mutex<HashMap<String, Instant>>,
     presign_rate: Mutex<HashMap<String, Instant>>,
@@ -196,6 +214,25 @@ impl App {
         }
         Ok(())
     }
+    async fn media_policy(&self) -> MediaPolicy {
+        let mtime = std::fs::metadata(&self.policy_path).and_then(|m| m.modified()).ok();
+        let mut cache = self.policy_cache.lock().await;
+        if cache.0 == mtime {
+            return cache.1.clone();
+        }
+        let policy = match std::fs::read_to_string(&self.policy_path) {
+            Ok(raw) => match serde_json::from_str::<MediaPolicy>(&raw) {
+                Ok(p) => p.normalized(),
+                Err(e) => {
+                    eprintln!("Invalid media policy JSON ({}): {e}", self.policy_path.display());
+                    cache.1.clone()
+                }
+            },
+            Err(_) => MediaPolicy::default(),
+        };
+        *cache = (mtime, policy.clone());
+        policy
+    }
 }
 
 #[derive(Deserialize)]
@@ -215,6 +252,10 @@ fn member(chat: &Value, uid: &str) -> bool {
     chat["owner"].as_str() == Some(uid) || ["users", "admins", "subscribers"].iter().any(|k| chat[*k][uid] == true)
 }
 
+async fn get_media_policy(State(s): State<Arc<App>>) -> Json<MediaPolicy> {
+    Json(s.media_policy().await)
+}
+
 async fn presign_upload(State(s): State<Arc<App>>, headers: HeaderMap, Json(req): Json<PresignRequest>) -> Result<Json<Value>> {
     let _permit = s.slots.try_acquire().map_err(|_| (StatusCode::TOO_MANY_REQUESTS, "Busy"))?;
     let Some(bucket) = s.s3.as_ref() else {
@@ -224,13 +265,14 @@ async fn presign_upload(State(s): State<Arc<App>>, headers: HeaderMap, Json(req)
     if !valid_id(&req.chat_id) {
         return Err((StatusCode::BAD_REQUEST, "Invalid chatId"));
     }
-    if req.file_size == 0 || req.file_size > MAX_FILE_SIZE {
-        return Err((StatusCode::PAYLOAD_TOO_LARGE, "File size must be between 1 byte and 50 MiB"));
+    let policy = s.media_policy().await;
+    if req.file_size == 0 || req.file_size > policy.max_file_size {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "File size exceeds allowed limit"));
     }
     if req.file_name.is_empty() || req.file_name.len() > 255 {
         return Err((StatusCode::BAD_REQUEST, "Invalid fileName"));
     }
-    let ext = sanitize_ext(&req.file_name, &req.content_type)?;
+    let ext = sanitize_ext(&req.file_name, &req.content_type, &policy)?;
     {
         let mut rate = s.presign_rate.lock().await;
         rate.retain(|_, t| t.elapsed() < Duration::from_secs(2));
@@ -354,9 +396,11 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let origins: Vec<HeaderValue> = env::var("ALLOWED_ORIGINS")?.split(',').map(|s| s.trim().parse()).collect::<std::result::Result<_, _>>()?;
     let key = EncodingKey::from_rsa_pem(account.private_key.as_bytes())?;
     let s3 = init_s3()?;
+    let policy_path = PathBuf::from(env::var("MEDIA_POLICY_PATH").unwrap_or_else(|_| "./media-policy.json".into()));
     let s = Arc::new(App {
         http: reqwest::Client::builder().timeout(Duration::from_secs(15)).pool_max_idle_per_host(2).build()?,
-        account, key, project, database, s3,
+        account, key, project, database, s3, policy_path,
+        policy_cache: Mutex::new((None, MediaPolicy::default())),
         oauth: Mutex::new(None), keys: Mutex::new(None),
         recent: Mutex::new(HashMap::new()), rate: Mutex::new(HashMap::new()),
         presign_rate: Mutex::new(HashMap::new()),
@@ -364,6 +408,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     });
     let router = Router::new()
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
+        .route("/api/media-policy", get(get_media_policy))
         .route("/api/notify", post(notify))
         .route("/api/presign-upload", post(presign_upload))
         .layer(DefaultBodyLimit::max(4096))
@@ -386,12 +431,13 @@ mod tests {
         assert_eq!(utc_year_month(1_796_083_200), (2026, 12));
     }
     #[test] fn blocks_dangerous_files() {
-        assert!(sanitize_ext("evil.exe", "application/octet-stream").is_err());
-        assert!(sanitize_ext("page.html", "text/html").is_err());
-        assert!(sanitize_ext("icon.svg", "image/svg+xml").is_err());
-        assert!(sanitize_ext("script.sh", "application/x-sh").is_err());
-        assert_eq!(sanitize_ext("photo.webp", "image/webp").unwrap(), "webp");
-        assert_eq!(sanitize_ext("noext", "application/pdf").unwrap(), "pdf");
+        let policy = MediaPolicy::default();
+        assert!(sanitize_ext("evil.exe", "application/octet-stream", &policy).is_err());
+        assert!(sanitize_ext("page.html", "text/html", &policy).is_err());
+        assert!(sanitize_ext("icon.svg", "image/svg+xml", &policy).is_err());
+        assert!(sanitize_ext("script.sh", "application/x-sh", &policy).is_err());
+        assert_eq!(sanitize_ext("photo.webp", "image/webp", &policy).unwrap(), "webp");
+        assert_eq!(sanitize_ext("noext", "application/pdf", &policy).unwrap(), "pdf");
     }
     #[test] fn previews_attachments() {
         assert_eq!(attachment_preview(&json!({"attachment":{"mime":"image/webp"}})), "📷 Фото");
