@@ -31,7 +31,7 @@ API получает **`{ "chatId": "…", "messageId": "…" }`**, а не пр
 
 ## 3. Запуск Rust API через Tuna
 
-В `server-launcher` больше не нужен YAML-конфиг Cloudflare или JSON credentials. Артефакт Actions содержит заранее собранные `beacon-api`, `beacon-launcher` и официальный клиент `tuna`. Лаунчер читает `.env`, запускает API на `127.0.0.1:PORT`, затем выполняет эквивалент:
+YAML-конфиг и JSON credentials туннеля больше не нужны. SatxCloud запускает исходный микро-лаунчер командой, которая уже настроена на сервере, `cargo run --release`; это лёгкий crate без внешних зависимостей. Он читает `.env`, запускает готовые `beacon-api` и Tuna-клиент, API слушает `127.0.0.1:PORT`, затем лаунчер выполняет эквивалент:
 
 ```sh
 tuna http 28561 --subdomain="$TUNA_SUBDOMAIN" --inspect=false
@@ -41,19 +41,20 @@ tuna http 28561 --subdomain="$TUNA_SUBDOMAIN" --inspect=false
 
 ## 4. Сборка и артефакт GitHub Actions
 
-1. Push изменений backend, лаунчера или workflow запускает **Build Beacon API**. CI выполняет JavaScript/Rust-проверки и собирает API и существующий микро-лаунчер под `x86_64-unknown-linux-musl`.
-2. CI скачивает актуальный `tuna_linux_amd64.tar.gz` из официального канала Tuna (`releases.tuna.am`), проверяет подпись архива официальным GPG-ключом и добавляет исполняемый файл `tuna`. На сервере ничего скачивать или собирать не требуется.
-3. Скачайте Actions → успешный запуск → Artifacts → **beacon-api-linux-amd64**. В ZIP лежат `beacon-api`, `beacon-launcher`, `tuna`, `VERSIONS.txt` и `SHA256SUMS`. Архив `cargo-lockfiles` содержит lock-файлы для сохранения в Git, если их раньше не было.
+1. Push изменений backend, лаунчера или workflow запускает **Build Beacon API**. CI выполняет JavaScript/Rust-проверки и собирает готовый API под `x86_64-unknown-linux-musl`; исходный микро-лаунчер проверяется тестами, но не включается в артефакт.
+2. CI скачивает актуальный `tuna_linux_amd64.tar.gz` из официального канала Tuna (`releases.tuna.am`), проверяет подпись архива официальным GPG-ключом и добавляет исполняемый файл `tuna`. На SatxCloud не скачиваются и не пересобираются API или Tuna; фиксированная команда хостинга собирает только небольшой `server-launcher` из исходников.
+3. Скачайте Actions → успешный запуск → Artifacts → **beacon-api-linux-amd64**. В ZIP лежат `beacon-api`, `tuna`, `VERSIONS.txt` и `SHA256SUMS`. Архив `cargo-lockfiles` содержит lock-файлы, если они понадобятся для сохранения в Git.
 
 ## 5. Развёртывание на SatxCloud
 
-Загрузите содержимое основного артефакта в `/home/container`:
+Загрузите в `/home/container` файлы из артефакта **и исходники лёгкого лаунчера** из `server-launcher/` (каталог не вкладывайте; положите содержимое прямо в корень):
 
 ```
 /home/container/
-  beacon-api                 # Rust API, linux-amd64 musl
-  beacon-launcher            # маленький запускатель, также собран в CI
-  tuna                       # официальный Linux amd64 клиент Tuna
+  Cargo.toml                 # из server-launcher/Cargo.toml, без зависимостей
+  src/main.rs                # из server-launcher/src/main.rs
+  beacon-api                 # из Actions, Rust API linux-amd64 musl
+  tuna                       # из того же артефакта, официальный Linux amd64 клиент
   .env                       # секреты и настройки, права доступа ограничены
   service-account.json       # секрет Firebase
   media-policy.json          # необязательно: политика загрузки медиа
@@ -68,7 +69,7 @@ TUNA_SUBDOMAIN=имя-из-раздела-Domains
 
 В `TUNA_SUBDOMAIN` указывается только метка (например `brave-otter-4821`), **без** `.ru.tuna.am`. Оставьте `HOST=127.0.0.1`, `PORT=28561` и `ALLOWED_ORIGINS=https://beacon.testylemonad.ru,https://testylemonad.ru`; для локальной разработки допустимо добавить `http://localhost:8000`, но на production он не нужен. Остальные Firebase/S3 переменные остаются прежними. Предпочтительно хранить файл с правами `600` или задавать секреты через защищённые переменные панели.
 
-В панели SatxCloud установите команду запуска **`./beacon-launcher`**. Если распаковщик не сохранил execute-бит у самого лаунчера, один раз выставьте для `beacon-launcher` права `755` через консоль/файловую панель; сам лаунчер повторно выставляет `755` для API и `tuna`. Не используйте `cargo run --release`: бинарники Rust и Tuna уже собраны в CI, на сервере не нужна сборка, Rust toolchain или установщик. Лаунчер наследует логи и завершает второй процесс при выходе одного из них. Для контейнера оставьте restart policy.
+Команду запуска в панели SatxCloud **не меняйте**: оставьте существующую `cargo run --release`. Для этого в `/home/container` должны лежать `Cargo.toml` и `src/main.rs` от `server-launcher`; именно фиксированный Cargo-запуск компилирует лёгкий лаунчер на стандартной библиотеке Rust. API и клиент Tuna уже скомпилированы/скачаны в CI и повторно на сервере не собираются. Лаунчер сам выставляет `755` для `beacon-api` и `tuna`, наследует логи и завершает второй процесс при выходе одного из них. Для контейнера оставьте restart policy.
 
 После проверки нового адреса удалите с сервера старые `cloudflared`, `config.yml` и `tunnel-credentials.json`. Удалите из панели и `.env` всё, что относится к прежнему туннелю: `CF_TUNNEL_TOKEN`, `TUNNEL_TRANSPORT_PROTOCOL` и другие `CLOUDFLARED_*` переменные, если они были заданы. Старый `TUNA_TOKEN` тоже не оставляйте: используйте `TUNA_API_KEY`.
 

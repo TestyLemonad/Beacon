@@ -27,23 +27,17 @@ jobs:
       - run: cargo test --manifest-path server-launcher/Cargo.toml --locked
       - run: cargo install cross --version 0.2.5 --locked
       - run: cross build --manifest-path backend/Cargo.toml --release --locked --target x86_64-unknown-linux-musl
-      - run: cross build --manifest-path server-launcher/Cargo.toml --release --locked --target x86_64-unknown-linux-musl
-      - name: Verify static Rust executables
+      - name: Verify static API executable
         run: |
           set -euo pipefail
-          for binary in \
-            backend/target/x86_64-unknown-linux-musl/release/beacon-api \
-            server-launcher/target/x86_64-unknown-linux-musl/release/beacon-launcher; do
-            file "$binary"
-            ! readelf -l "$binary" | grep INTERP
-          done
-      - name: Package API, launcher, and official Tuna client
+          file backend/target/x86_64-unknown-linux-musl/release/beacon-api
+          ! readelf -l backend/target/x86_64-unknown-linux-musl/release/beacon-api | grep INTERP
+      - name: Package API and official Tuna client
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p deploy-artifact
           cp backend/target/x86_64-unknown-linux-musl/release/beacon-api deploy-artifact/beacon-api
-          cp server-launcher/target/x86_64-unknown-linux-musl/release/beacon-launcher deploy-artifact/beacon-launcher
 
           workdir=$(mktemp -d)
           trap 'rm -rf "$workdir"' EXIT
@@ -69,11 +63,11 @@ jobs:
           readelf -h deploy-artifact/tuna | grep -E 'Machine:.*(X86-64|Advanced Micro Devices)'
           tuna_version=$(deploy-artifact/tuna version 2>&1)
           printf '%s\n' "$tuna_version"
-          chmod +x deploy-artifact/beacon-api deploy-artifact/beacon-launcher
+          chmod +x deploy-artifact/beacon-api
           printf 'Rust build commit: %s\nTuna version: %s\nTuna source: %s\n' \
             "$GITHUB_SHA" "$(tr '\n' ' ' <<< "$tuna_version" | sed 's/[[:space:]]*$//')" \
             'https://releases.tuna.am/tuna/latest/tuna_linux_amd64.tar.gz' > deploy-artifact/VERSIONS.txt
-          (cd deploy-artifact && sha256sum beacon-api beacon-launcher tuna > SHA256SUMS)
+          (cd deploy-artifact && sha256sum beacon-api tuna > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: beacon-api-linux-amd64
