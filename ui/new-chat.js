@@ -1,8 +1,8 @@
-import * as Chat from '../services/chat.js?v=26.12.01.02';
-import { selectChat } from './chat-view.js?v=26.12.01.02';
-import { dom } from './dom.js?v=26.12.01.02';
-import { state } from './state.js?v=26.12.01.02';
-import { toast } from './utils.js?v=26.12.01.02';
+import * as Chat from '../services/chat.js?v=26.12.01.03';
+import { selectChat } from './chat-view.js?v=26.12.01.03';
+import { dom } from './dom.js?v=26.12.01.03';
+import { state } from './state.js?v=26.12.01.03';
+import { toast } from './utils.js?v=26.12.01.03';
 
 /**
  * Модальное окно «Новый чат»

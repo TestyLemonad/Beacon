@@ -1,4 +1,4 @@
-use axum::{extract::{DefaultBodyLimit, State}, http::{header, HeaderMap, HeaderValue, Method, StatusCode}, routing::{get, post}, Json, Router};
+use axum::{body::Body, extract::{DefaultBodyLimit, Query, State}, http::{header, HeaderMap, HeaderValue, Method, StatusCode}, routing::{get, post, put}, Json, Router};
 use jsonwebtoken::{decode, decode_header, encode, jwk::JwkSet, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use s3::{creds::Credentials, Bucket, Region};
 use serde::Deserialize;
@@ -211,8 +211,87 @@ struct PresignRequest {
     file_size: u64,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UploadQuery {
+    chat_id: String,
+    file_name: String,
+}
+
 fn member(chat: &Value, uid: &str) -> bool {
     chat["owner"].as_str() == Some(uid) || ["users", "admins", "subscribers"].iter().any(|k| chat[*k][uid] == true)
+}
+
+async fn upload_file(
+    State(s): State<Arc<App>>,
+    headers: HeaderMap,
+    Query(q): Query<UploadQuery>,
+    body: Body,
+) -> Result<Json<Value>> {
+    let _permit = s.slots.try_acquire().map_err(|_| (StatusCode::TOO_MANY_REQUESTS, "Busy"))?;
+    let Some(bucket) = s.s3.as_ref() else {
+        return Err((StatusCode::SERVICE_UNAVAILABLE, "S3 storage is not configured"));
+    };
+    let uid = s.uid(&headers).await?;
+    if !valid_id(&q.chat_id) {
+        return Err((StatusCode::BAD_REQUEST, "Invalid chatId"));
+    }
+    if q.file_name.is_empty() || q.file_name.len() > 255 {
+        return Err((StatusCode::BAD_REQUEST, "Invalid fileName"));
+    }
+    let file_size = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .ok_or((StatusCode::LENGTH_REQUIRED, "Content-Length required"))?;
+    if file_size == 0 || file_size > MAX_FILE_SIZE {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "File size must be between 1 byte and 50 MiB"));
+    }
+    let content_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/octet-stream")
+        .to_owned();
+    let ext = sanitize_ext(&q.file_name, &content_type)?;
+    {
+        let mut rate = s.presign_rate.lock().await;
+        rate.retain(|_, t| t.elapsed() < Duration::from_secs(2));
+        if rate.contains_key(&uid) {
+            return Err((StatusCode::TOO_MANY_REQUESTS, "Try later"));
+        }
+        rate.insert(uid.clone(), Instant::now());
+    }
+    let token = s.access().await?;
+    s.check_active_user(&uid, &token).await?;
+    let chat = s.read(&format!("chats/{}", q.chat_id), &token).await?;
+    if !member(&chat, &uid) {
+        return Err(forbidden());
+    }
+    let (year, month) = utc_year_month(now());
+    let path = format!("{year:04}/{month:02}/{}.{ext}", Uuid::new_v4());
+    let upload_url = bucket
+        .presign_put(&path, PRESIGN_EXPIRY_SECS, None, None)
+        .await
+        .map_err(|_| (StatusCode::BAD_GATEWAY, "Failed to generate presigned URL"))?;
+
+    let resp = s
+        .http
+        .put(&upload_url)
+        .timeout(Duration::from_secs(300))
+        .header(header::CONTENT_TYPE, content_type)
+        .header(header::CONTENT_LENGTH, file_size)
+        .body(reqwest::Body::wrap_stream(body.into_data_stream()))
+        .send()
+        .await
+        .map_err(|_| (StatusCode::BAD_GATEWAY, "S3 upload failed"))?;
+    if !resp.status().is_success() {
+        return Err((StatusCode::BAD_GATEWAY, "S3 rejected upload"));
+    }
+
+    Ok(Json(json!({
+        "path": path,
+        "storage": "s3"
+    })))
 }
 
 async fn presign_upload(State(s): State<Arc<App>>, headers: HeaderMap, Json(req): Json<PresignRequest>) -> Result<Json<Value>> {
@@ -365,10 +444,10 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     });
     let router = Router::new()
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
-        .route("/api/notify", post(notify))
-        .route("/api/presign-upload", post(presign_upload))
-        .layer(DefaultBodyLimit::max(4096))
-        .layer(CorsLayer::new().allow_origin(origins).allow_methods([Method::GET, Method::POST]).allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]))
+        .route("/api/notify", post(notify).layer(DefaultBodyLimit::max(4096)))
+        .route("/api/presign-upload", post(presign_upload).layer(DefaultBodyLimit::max(4096)))
+        .route("/api/upload", put(upload_file).layer(DefaultBodyLimit::disable()))
+        .layer(CorsLayer::new().allow_origin(origins).allow_methods([Method::GET, Method::POST, Method::PUT]).allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]))
         .with_state(s);
     let address = format!("{}:{}", env::var("HOST").unwrap_or("127.0.0.1".into()), env::var("PORT").unwrap_or("28561".into()));
     let listener = tokio::net::TcpListener::bind(&address).await?;
