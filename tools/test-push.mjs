@@ -109,7 +109,11 @@ console.log('PASS: Tuna API URL normalization prevents //api paths');
 
 // Every frontend Tuna API request uses only CORS-safelisted methods/headers.
 const mediaSource = await readFile('services/media.js', 'utf8');
-assert.ok(mediaSource.includes("policyUrl.searchParams.set('token', token)"));
+assert.ok(mediaSource.includes('const token = await user.getIdToken()'));
+assert.ok(mediaSource.includes('encodeURIComponent(token)'));
+assert.ok(mediaSource.includes("if (typeof token !== 'string' || !token.trim())"));
+assert.ok(mediaSource.includes("if (typeof idToken !== 'string' || !idToken.trim())"));
+assert.ok(mediaSource.includes('token: idToken'));
 assert.ok(mediaSource.includes("'Content-Type': 'text/plain;charset=UTF-8'"));
 assert.ok(!mediaSource.includes('Authorization:'));
 assert.ok(!mediaSource.includes('tuna-skip-browser-warning'));

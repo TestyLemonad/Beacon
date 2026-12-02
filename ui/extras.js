@@ -1,10 +1,10 @@
-import * as Chat from '../services/chat.js?v=26.12.02.01';
-import * as Emoji from '../emoji.js?v=26.12.02.01';
-import { dom } from './dom.js?v=26.12.02.01';
-import { buildMessageText, flashMessage } from './messages.js?v=26.12.02.01';
-import { adminRightsOn, applyProfileAvatar, applyUserStatus, createIcon, getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.01';
-import { state } from './state.js?v=26.12.02.01';
-import { createEl, formatListTime, plural, pluralViews, toast } from './utils.js?v=26.12.02.01';
+import * as Chat from '../services/chat.js?v=26.12.02.02';
+import * as Emoji from '../emoji.js?v=26.12.02.02';
+import { dom } from './dom.js?v=26.12.02.02';
+import { buildMessageText, flashMessage } from './messages.js?v=26.12.02.02';
+import { adminRightsOn, applyProfileAvatar, applyUserStatus, createIcon, getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.02';
+import { state } from './state.js?v=26.12.02.02';
+import { createEl, formatListTime, plural, pluralViews, toast } from './utils.js?v=26.12.02.02';
 
 /**
  * Опросы, комментарии к постам и статистика канала
