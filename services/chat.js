@@ -1,4 +1,4 @@
-import { notifyMessage } from './push.js?v=26.12.02.03';
+import { notifyMessage } from './push.js?v=26.12.02.04';
 /**
  * Beacon — сервис чатов, профилей и сообщений.
  *
@@ -39,7 +39,8 @@ import { notifyMessage } from './push.js?v=26.12.02.03';
  *   /poll_votes/$chat_id/$msg_id/$uid  { $option_id: true } — голоса в опросах
  *   /comments/$chat_id/$post_id/$comment_id  { sender, text, timestamp }
  *   /views/$chat_id/$msg_id/$uid  ts                    — уникальные просмотры поста
- *   /user_chat_meta/$uid/$chat_id  { archived?, pinnedAt?, folders?: { $folder_id: true } }
+ *   /user_chat_meta/$uid/$chat_id  { archived?, pinnedAt?, folders?: { $folder_id: true },
+ *                                    muted?, mutedUntil?, scroll?: { msgId, ts, offset, updatedAt } }
  *   /user_folders/$uid/$folder_id  { name, createdAt }  — папки чатов
  *   /chats/saved_$uid        { type: 'saved', owner, users } — «Избранное»
  *   /root_admins/$uid        true                       — супер-администраторы (тестовые права)
@@ -70,7 +71,7 @@ import {
   runTransaction,
   increment,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { auth, db } from '../firebase-config.js?v=26.12.02.03';
+import { auth, db } from '../firebase-config.js?v=26.12.02.04';
 
 /** Сколько сообщений подгружать в историю чата (пагинация). */
 export const MESSAGES_PAGE_SIZE = 50;
@@ -2982,13 +2983,17 @@ export function subscribeToTyping(chatId, onChange, onError = null) {
 
 /**
  * Отметить чат прочитанным до timestamp (unix-секунды):
- * /user_reads/$uid/$chat_id = ts.
+ * /user_reads/$uid/$chat_id = ts (или null, если ts <= 0).
  */
-export async function markChatRead(uid, chatId, ts) {
+export async function markChatRead(uid, chatId, ts, { throwOnError = false } = {}) {
   if (!uid || !chatId) return;
   const value = Math.floor(Number(ts) || 0);
-  if (!value) return;
-  await set(ref(db, `user_reads/${uid}/${chatId}`), value).catch(() => {});
+  const nextValue = value > 0 ? value : null;
+  try {
+    await set(ref(db, `user_reads/${uid}/${chatId}`), nextValue);
+  } catch (error) {
+    if (throwOnError) throw error;
+  }
 }
 
 /** Подписка на прочтения всех чатов пользователя: { $chat_id: ts }. */
@@ -3234,8 +3239,7 @@ export async function setChatPinned(uid, chatId, pinned) {
   await update(ref(db), { [`user_chat_meta/${uid}/${chatId}/pinnedAt`]: pinned ? nowSeconds() : null });
 }
 
-/**
- * Заглушить уведомления чата в личных настройках:
+/** Заглушить уведомления чата в личных настройках:
  *   muted = true — бессрочно;
  *   mutedUntil = unix-секунды — до указанного момента.
  * Пустой объект снимает мьют.
@@ -3247,6 +3251,29 @@ export async function setChatMuted(uid, chatId, { forever = false, until = 0 } =
     [`user_chat_meta/${uid}/${chatId}/muted`]: forever ? true : null,
     [`user_chat_meta/${uid}/${chatId}/mutedUntil`]: !forever && until ? until : null,
   });
+}
+
+/**
+ * Сохранить позицию чтения в чате для синхронизации между устройствами:
+ * /user_chat_meta/$uid/$chat_id/scroll = { msgId, ts, offset, updatedAt } | null.
+ * null — пользователь у нижнего края ленты.
+ */
+export async function setChatScrollAnchor(uid, chatId, anchor) {
+  if (!uid || !chatId) return;
+  const path = `user_chat_meta/${uid}/${chatId}/scroll`;
+  if (!anchor || !anchor.msgId) {
+    await update(ref(db), { [path]: null }).catch(() => {});
+    return;
+  }
+  const msgId = String(anchor.msgId).trim().slice(0, 128);
+  if (!msgId) return;
+  const payload = {
+    msgId,
+    ts: Math.max(0, Math.floor(Number(anchor.ts) || 0)),
+    offset: Math.max(-2000, Math.min(2000, Math.round(Number(anchor.offset) || 0))),
+    updatedAt: nowSeconds(),
+  };
+  await update(ref(db), { [path]: payload }).catch(() => {});
 }
 
 /** Добавить (member=true) или убрать (false) чат в папке. */

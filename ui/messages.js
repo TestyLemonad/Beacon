@@ -1,27 +1,53 @@
-import * as Chat from '../services/chat.js?v=26.12.02.03';
-import * as Media from '../services/media.js?v=26.12.02.03';
-import * as Emoji from '../emoji.js?v=26.12.02.03';
-import { buildUnreadDivider, renderPinBar, selectChat } from './chat-view.js?v=26.12.02.03';
-import { dom } from './dom.js?v=26.12.02.03';
-import { openCommentsModal } from './extras.js?v=26.12.02.03';
-import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.02.03';
-import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.03';
-import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.02.03';
-import { state } from './state.js?v=26.12.02.03';
-import { renderMessageMarkdown } from './markdown.js?v=26.12.02.03';
-import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.02.03';
+import * as Chat from '../services/chat.js?v=26.12.02.04';
+import * as Media from '../services/media.js?v=26.12.02.04';
+import * as Emoji from '../emoji.js?v=26.12.02.04';
+import { getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.02.04';
+import { buildUnreadDivider, computeUnreadDivider, isChatPanelVisible, renderPinBar, selectChat } from './chat-view.js?v=26.12.02.04';
+import { dom } from './dom.js?v=26.12.02.04';
+import { openCommentsModal } from './extras.js?v=26.12.02.04';
+import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.02.04';
+import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.04';
+import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.02.04';
+import { state } from './state.js?v=26.12.02.04';
+import { renderMessageMarkdown } from './markdown.js?v=26.12.02.04';
+import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.02.04';
 
 /**
- * Лента сообщений: рендер, опросы, просмотры, комментарии
+ * Лента сообщений: рендер, устойчивый скролл, прочтение, опросы, просмотры
  *
  * Beacon — часть UI-слоя, вынесенная из app.js.
  */
+
+const BOTTOM_THRESHOLD = 64;          // px от нижнего края, где лента считается «внизу»
+const READ_SAVE_DEBOUNCE_MS = 350;    // задержка записи /user_reads при скролле
+const SCROLL_SAVE_DEBOUNCE_MS = 650;  // задержка записи /user_chat_meta/.../scroll
 
 let messagesObserver = null;        // IntersectionObserver просмотров постов
 let messagesObserverChatId = null;  // чат, для которого создан этот наблюдатель
 const viewsPending = new Map();     // msgId -> таймер «пост пробыл на виду»
 let messagesRenderHandle = 0;       // запланированная перерисовка ленты (batch подписок голосов/просмотров)
 let messagesRenderFallback = 0;     // таймер-страховка перерисовки ленты
+
+let layoutResizeObserver = null;    // ResizeObserver для компенсации сдвига при загрузке медиа
+const observedNodes = new Set();    // DOM-узлы, за которыми сейчас наблюдает ResizeObserver
+let scrollInitialized = false;      // слушатели скролла ленты уже навешены
+
+const scrollState = {
+  chatId: null,
+  pendingTarget: null,              // { type: 'bottom'|'divider'|'anchor'|'message', ... }
+  anchor: null,                     // { kind: 'msg'|'divider', msgId, ts, edge, offset, topOffset }
+  userInteracted: false,            // скроллил ли пользователь руками после открытия чата
+  programmaticTop: null,            // ожидаемый scrollTop после программной установки
+  programmaticResetTimer: 0,
+  lastScrollTop: 0,
+  readSaveTimer: 0,
+  readSaveChatId: null,
+  readSaveTs: 0,
+  lastSavedReadTs: new Map(),       // chatId -> последний отправленный в БД readTs
+  scrollSaveTimer: 0,
+  scrollSaveChatId: null,
+  scrollSavePayload: undefined,
+};
 
 /**
  * Подпись сообщения для ленты. Пока подпись не меняется, DOM-узел
@@ -98,7 +124,13 @@ export function syncMessageList(container, ordered) {
   const wanted = new Set(ordered);
   for (let index = container.childNodes.length - 1; index >= 0; index -= 1) {
     const child = container.childNodes[index];
-    if (!wanted.has(child)) child.remove();
+    if (!wanted.has(child)) {
+      if (observedNodes.has(child)) {
+        layoutResizeObserver?.unobserve(child);
+        observedNodes.delete(child);
+      }
+      child.remove();
+    }
   }
 
   let ref = container.firstChild;
@@ -111,13 +143,724 @@ export function syncMessageList(container, ordered) {
   }
 }
 
+/** Видим ли контейнер сообщений в макете (не скрыт и не свёрнут). */
+function isMessagesLayoutReady() {
+  return Boolean(dom.messages && dom.messages.clientHeight > 0);
+}
+
+/** Было ли ручное взаимодействие со скроллом после открытия чата. */
+export function hasUserScrolledChat() {
+  return scrollState.userInteracted;
+}
+
+/** Проверить, находится ли скролл у нижнего края ленты. */
+function isAtBottom(container = dom.messages) {
+  if (!container || container.clientHeight <= 0) return state.stickToBottom;
+  return container.scrollHeight - container.scrollTop - container.clientHeight < BOTTOM_THRESHOLD;
+}
+
+/** Установить scrollTop без ложного срабатывания ручного скролла. */
+function setScrollTopImmediate(container, nextTop) {
+  if (!container) return 0;
+  const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+  const clamped = Math.max(0, Math.min(Number(nextTop) || 0, maxTop));
+  scrollState.lastScrollTop = clamped;
+  if (Math.abs(container.scrollTop - clamped) < 0.5) return clamped;
+
+  scrollState.programmaticTop = clamped;
+  window.clearTimeout(scrollState.programmaticResetTimer);
+  scrollState.programmaticResetTimer = window.setTimeout(() => {
+    scrollState.programmaticTop = null;
+  }, 150);
+  container.scrollTop = clamped;
+  return clamped;
+}
+
+/** Найти DOM-узел якоря: по msgId, разделителю или ближайшему timestamp. */
+function findAnchorElement(anchor) {
+  if (!anchor) return null;
+  if (anchor.kind === 'divider') {
+    return state.messageNodes.get('u')?.el || dom.messages.querySelector('.message-unread-divider');
+  }
+  if (anchor.msgId) {
+    const exact = findMessageElement(anchor.msgId);
+    if (exact) return exact;
+  }
+  const targetTs = Number(anchor.ts) || 0;
+  if (!targetTs) return null;
+  const items = dom.messages.querySelectorAll('.message[data-msg-id]');
+  for (const el of items) {
+    if ((Number(el.dataset.msgTs) || 0) >= targetTs) return el;
+  }
+  return items.length ? items[items.length - 1] : null;
+}
+
+/** Захватить текущий видимый якорь ленты для удержания позиции и сохранения. */
+function captureAnchor(container = dom.messages, { allowDivider = true } = {}) {
+  if (!container || container.clientHeight <= 0) return scrollState.anchor;
+  const containerRect = container.getBoundingClientRect();
+
+  for (const el of container.children) {
+    const isMsg = Boolean(el.dataset?.msgId);
+    const isDivider = allowDivider && el.classList?.contains('message-unread-divider');
+    if (!isMsg && !isDivider) continue;
+
+    const elRect = el.getBoundingClientRect();
+    if (elRect.bottom <= containerRect.top + 8) continue;
+
+    const topOffset = Math.round(elRect.top - containerRect.top);
+    const msgId = isMsg ? el.dataset.msgId : null;
+    const ts = isMsg ? (Number(el.dataset.msgTs) || 0) : (state.unreadDivider?.ts || 0);
+
+    if (elRect.top >= containerRect.top - 4) {
+      return {
+        kind: isMsg ? 'msg' : 'divider',
+        msgId,
+        ts,
+        edge: 'top',
+        offset: topOffset,
+        topOffset,
+      };
+    }
+
+    // Длинное сообщение частично ушло за верхний край: если оно доходит до низа
+    // экрана (или занимает почти всё окно), держимся за его нижний край, чтобы
+    // догрузка картинок в ушедшей вверх части не двигала читаемый текст.
+    return {
+      kind: isMsg ? 'msg' : 'divider',
+      msgId,
+      ts,
+      edge: 'bottom',
+      offset: Math.round(elRect.bottom - containerRect.top),
+      topOffset,
+    };
+  }
+  return null;
+}
+
+/** Якорь реального сообщения для записи в БД (без служебного разделителя). */
+function capturePersistableAnchor(container = dom.messages) {
+  const anchor = captureAnchor(container, { allowDivider: false });
+  if (!anchor || !anchor.msgId) return null;
+  return {
+    msgId: anchor.msgId,
+    ts: anchor.ts,
+    offset: anchor.topOffset,
+  };
+}
+
+/** Восстановить скролл по сохранённому якорю после изменения высот/DOM. */
+function restoreAnchor(container, anchor) {
+  if (!container || !anchor || container.clientHeight <= 0) return false;
+  const el = findAnchorElement(anchor);
+  if (!el) return false;
+
+  const containerRect = container.getBoundingClientRect();
+  const elRect = el.getBoundingClientRect();
+  const matchedExact = anchor.kind === 'divider'
+    ? el.classList.contains('message-unread-divider')
+    : el.dataset?.msgId === anchor.msgId;
+
+  let delta = 0;
+  if (matchedExact && anchor.edge === 'bottom') {
+    delta = (elRect.bottom - containerRect.top) - anchor.offset;
+  } else {
+    const targetOffset = matchedExact && Number.isFinite(anchor.offset)
+      ? (anchor.edge === 'bottom' ? anchor.topOffset : anchor.offset)
+      : 12;
+    delta = (elRect.top - containerRect.top) - targetOffset;
+  }
+
+  if (Math.abs(delta) >= 0.5) {
+    setScrollTopImmediate(container, container.scrollTop + delta);
+  }
+  return true;
+}
+
+/** Подсветить сообщение в ленте (уже существующий элемент). */
+function triggerFlashAnimation(el) {
+  el.classList.remove('flash');
+  void el.offsetWidth; // перезапуск анимации
+  el.classList.add('flash');
+  window.setTimeout(() => el.classList.remove('flash'), 1200);
+}
+
+/** Навести ленту на конкретное сообщение по id. */
+function focusMessageElement(msgId, { instant = false, flash = true } = {}) {
+  const el = findMessageElement(msgId);
+  if (!el) return false;
+
+  const container = dom.messages;
+  if (container && container.clientHeight > 0) {
+    const containerRect = container.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    const desiredOffset = Math.max(12, Math.round((container.clientHeight - elRect.height) / 2));
+    const targetTop = container.scrollTop + (elRect.top - containerRect.top) - desiredOffset;
+
+    if (instant || Math.abs(targetTop - container.scrollTop) > container.clientHeight * 1.5) {
+      setScrollTopImmediate(container, targetTop);
+      const atBottom = isAtBottom(container);
+      state.stickToBottom = atBottom;
+      if (atBottom) {
+        scrollState.anchor = null;
+      } else {
+        const freshTop = Math.round(el.getBoundingClientRect().top - containerRect.top);
+        scrollState.anchor = {
+          kind: 'msg',
+          msgId,
+          ts: Number(el.dataset.msgTs) || 0,
+          edge: 'top',
+          offset: freshTop,
+          topOffset: freshTop,
+        };
+      }
+    } else {
+      state.stickToBottom = false;
+      scrollState.anchor = null;
+      container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+    }
+    updateScrollBottomButton();
+    scheduleSaveScrollAnchor();
+    evaluateReadProgress();
+  }
+
+  if (flash) triggerFlashAnimation(el);
+  return true;
+}
+
+/** Применить начальную цель открытия чата (после загрузки сообщений). */
+function applyPendingScrollTarget(container, dividerEl) {
+  const target = scrollState.pendingTarget;
+  if (!target || !isMessagesLayoutReady()) return false;
+  scrollState.pendingTarget = null;
+  state.dividerScrollPending = false;
+
+  if (target.type === 'message') {
+    const ok = focusMessageElement(target.msgId, { instant: true, flash: target.flash !== false });
+    if (ok) return true;
+    toast('Сообщение не подгружено в историю — оно выше загруженных');
+  }
+
+  if (target.type === 'divider' && dividerEl) {
+    const containerRect = container.getBoundingClientRect();
+    const dividerRect = dividerEl.getBoundingClientRect();
+    setScrollTopImmediate(container, container.scrollTop + (dividerRect.top - containerRect.top) - 12);
+    if (isAtBottom(container)) {
+      state.stickToBottom = true;
+      scrollState.anchor = null;
+    } else {
+      state.stickToBottom = false;
+      const freshRect = dividerEl.getBoundingClientRect();
+      const offset = Math.round(freshRect.top - containerRect.top);
+      scrollState.anchor = {
+        kind: 'divider',
+        msgId: null,
+        ts: state.unreadDivider?.ts || 0,
+        edge: 'top',
+        offset,
+        topOffset: offset,
+      };
+    }
+    return true;
+  }
+
+  if (target.type === 'anchor') {
+    const el = findAnchorElement({ kind: 'msg', msgId: target.msgId, ts: target.ts });
+    if (el) {
+      const containerRect = container.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      const exact = el.dataset?.msgId === target.msgId;
+      const offset = exact && Number.isFinite(target.offset)
+        ? Math.max(-el.offsetHeight + 32, Math.min(target.offset, container.clientHeight - 32))
+        : 12;
+      setScrollTopImmediate(container, container.scrollTop + (elRect.top - containerRect.top) - offset);
+      if (isAtBottom(container)) {
+        state.stickToBottom = true;
+        scrollState.anchor = null;
+      } else {
+        state.stickToBottom = false;
+        scrollState.anchor = captureAnchor(container, { allowDivider: false });
+      }
+      return true;
+    }
+  }
+
+  // По умолчанию (или если цель не найдена) — прижимаемся к низу.
+  setScrollTopImmediate(container, container.scrollHeight - container.clientHeight);
+  state.stickToBottom = true;
+  scrollState.anchor = null;
+  return true;
+}
+
+/** Настроить цель скролла при открытии или смене чата. */
+export function prepareChatScroll(chatId, { targetMsgId = null } = {}) {
+  scrollState.chatId = chatId;
+  scrollState.userInteracted = false;
+  scrollState.anchor = null;
+  scrollState.programmaticTop = null;
+  window.clearTimeout(scrollState.programmaticResetTimer);
+
+  if (targetMsgId) {
+    scrollState.pendingTarget = { type: 'message', msgId: targetMsgId, flash: true };
+    state.dividerScrollPending = false;
+    state.stickToBottom = false;
+    return;
+  }
+
+  if (state.unreadDivider && state.unreadDivider.chatId === chatId) {
+    scrollState.pendingTarget = { type: 'divider' };
+    state.dividerScrollPending = true;
+    state.stickToBottom = false;
+    return;
+  }
+
+  const savedScroll = getChatMeta(chatId)?.scroll;
+  if (savedScroll && savedScroll.msgId && !savedScroll.atBottom) {
+    scrollState.pendingTarget = {
+      type: 'anchor',
+      msgId: savedScroll.msgId,
+      ts: Number(savedScroll.ts) || 0,
+      offset: Number(savedScroll.offset),
+    };
+    state.dividerScrollPending = false;
+    state.stickToBottom = false;
+    return;
+  }
+
+  scrollState.pendingTarget = { type: 'bottom' };
+  state.dividerScrollPending = false;
+  state.stickToBottom = true;
+}
+
+/** Применить сохранённый в БД скролл или границу непрочитанных, если чат только открылся. */
+export function reapplyInitialScroll(target) {
+  if (!state.activeChatId || scrollState.userInteracted) return;
+  scrollState.pendingTarget = target;
+  state.dividerScrollPending = target?.type === 'divider';
+  state.stickToBottom = target?.type === 'bottom';
+  if (state.messagesLoaded) renderMessages();
+}
+
+/** Сфокусироваться на сообщении в уже открытом чате (или дождаться загрузки). */
+export function focusMessageTarget(msgId, { flash = true } = {}) {
+  if (!msgId) return;
+  if (state.messagesLoaded && isMessagesLayoutReady()) {
+    scrollState.pendingTarget = null;
+    if (!focusMessageElement(msgId, { instant: false, flash })) {
+      toast('Сообщение не подгружено в историю — оно выше загруженных');
+    }
+    return;
+  }
+  scrollState.pendingTarget = { type: 'message', msgId, flash };
+}
+
+/** Прокрутить ленту в самый низ, снять непрочитанные и сбросить сохранённый якорь. */
+export function scrollMessagesToBottom({ smooth = false } = {}) {
+  const container = dom.messages;
+  state.stickToBottom = true;
+  scrollState.anchor = null;
+  scrollState.pendingTarget = null;
+  state.dividerScrollPending = false;
+
+  if (container && container.clientHeight > 0) {
+    const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+    if (smooth && maxTop - container.scrollTop <= container.clientHeight * 1.5) {
+      scrollState.programmaticTop = maxTop;
+      window.clearTimeout(scrollState.programmaticResetTimer);
+      scrollState.programmaticResetTimer = window.setTimeout(() => {
+        scrollState.programmaticTop = null;
+        setScrollTopImmediate(container, container.scrollHeight - container.clientHeight);
+      }, 450);
+      container.scrollTo({ top: maxTop, behavior: 'smooth' });
+    } else {
+      setScrollTopImmediate(container, maxTop);
+    }
+  }
+
+  updateScrollBottomButton();
+  if (state.activeChatId) {
+    scheduleSaveScrollAnchor(null, { immediate: true });
+    evaluateReadProgress({ immediate: true });
+  }
+}
+
+/** Посчитать число непрочитанных сообщений, оставшихся ниже текущей границы чтения. */
+function countRemainingUnread() {
+  if (!state.activeChatId || !state.user) return 0;
+  const mineRead = Number(state.reads.get(state.activeChatId)) || 0;
+  let count = 0;
+  for (const message of state.messages) {
+    if (message.sender === state.user.uid) continue;
+    if (state.blocked.has(message.sender)) continue;
+    if (state.localDeleted.has(`${state.activeChatId}/${message.id}`)) continue;
+    if ((Number(message.timestamp) || 0) > mineRead) count += 1;
+  }
+  return count;
+}
+
+/** Показать/скрыть кнопку «Вниз» и обновить счётчик непрочитанных на ней. */
+export function updateScrollBottomButton() {
+  const btn = dom.scrollBottomBtn;
+  const badge = dom.scrollBottomBadge;
+  if (!btn || !badge) return;
+
+  const container = dom.messages;
+  const hasOverflow = Boolean(
+    container
+    && container.clientHeight > 0
+    && (container.scrollHeight - container.clientHeight > BOTTOM_THRESHOLD),
+  );
+  const show = Boolean(state.activeChatId && state.messagesLoaded && !state.stickToBottom && hasOverflow);
+  btn.classList.toggle('hidden', !show);
+
+  if (!show) {
+    badge.classList.add('hidden');
+    badge.textContent = '';
+    return;
+  }
+
+  const unread = countRemainingUnread();
+  if (unread > 0) {
+    badge.textContent = unread > 99 ? '99+' : String(unread);
+    badge.classList.remove('hidden');
+  } else {
+    badge.classList.add('hidden');
+    badge.textContent = '';
+  }
+}
+
+/** Запланировать или сразу отправить запись прогресса прочтения в RTDB. */
+function scheduleMarkChatRead(chatId, ts, { immediate = false } = {}) {
+  if (!state.user || !chatId || !ts) return;
+  const value = Math.floor(Number(ts) || 0);
+  if (!value) return;
+  const lastSent = scrollState.lastSavedReadTs.get(chatId) || 0;
+  if (value <= lastSent && !immediate) return;
+
+  scrollState.readSaveChatId = chatId;
+  scrollState.readSaveTs = Math.max(scrollState.readSaveTs || 0, value);
+  window.clearTimeout(scrollState.readSaveTimer);
+
+  const commit = () => {
+    scrollState.readSaveTimer = 0;
+    const targetChatId = scrollState.readSaveChatId;
+    const targetTs = scrollState.readSaveTs;
+    scrollState.readSaveChatId = null;
+    scrollState.readSaveTs = 0;
+    if (!targetChatId || !targetTs || !state.user) return;
+    const prevSent = scrollState.lastSavedReadTs.get(targetChatId) || 0;
+    if (targetTs <= prevSent) return;
+    scrollState.lastSavedReadTs.set(targetChatId, targetTs);
+    Chat.markChatRead(state.user.uid, targetChatId, targetTs).catch(() => {});
+  };
+
+  if (immediate) commit();
+  else scrollState.readSaveTimer = window.setTimeout(commit, READ_SAVE_DEBOUNCE_MS);
+}
+
+/** Запланировать или сразу сохранить якорь скролла в /user_chat_meta/$uid/$chatId/scroll. */
+function scheduleSaveScrollAnchor(explicitPayload = undefined, { immediate = false } = {}) {
+  if (!state.user || !state.activeChatId) return;
+  const chatId = state.activeChatId;
+  const payload = explicitPayload !== undefined
+    ? explicitPayload
+    : (state.stickToBottom ? null : capturePersistableAnchor(dom.messages));
+
+  scrollState.scrollSaveChatId = chatId;
+  scrollState.scrollSavePayload = payload;
+  window.clearTimeout(scrollState.scrollSaveTimer);
+
+  const commit = () => {
+    scrollState.scrollSaveTimer = 0;
+    const targetChatId = scrollState.scrollSaveChatId;
+    const targetPayload = scrollState.scrollSavePayload;
+    scrollState.scrollSaveChatId = null;
+    scrollState.scrollSavePayload = undefined;
+    if (!targetChatId || !state.user) return;
+
+    const currentSaved = getChatMeta(targetChatId)?.scroll || null;
+    if (!targetPayload && !currentSaved) return;
+    if (
+      targetPayload
+      && currentSaved
+      && currentSaved.msgId === targetPayload.msgId
+      && Math.abs((Number(currentSaved.offset) || 0) - targetPayload.offset) <= 4
+    ) {
+      return;
+    }
+    Chat.setChatScrollAnchor(state.user.uid, targetChatId, targetPayload).catch(() => {});
+  };
+
+  if (immediate) commit();
+  else scrollState.scrollSaveTimer = window.setTimeout(commit, SCROLL_SAVE_DEBOUNCE_MS);
+}
+
+/** Срочно отправить отложенные записи прочтения и скролла (смена чата / фон). */
+export function flushPendingPersistence(chatId = state.activeChatId) {
+  if (!state.user) return;
+  if (scrollState.readSaveTimer && (!chatId || scrollState.readSaveChatId === chatId)) {
+    window.clearTimeout(scrollState.readSaveTimer);
+    scrollState.readSaveTimer = 0;
+    const targetChatId = scrollState.readSaveChatId;
+    const targetTs = scrollState.readSaveTs;
+    scrollState.readSaveChatId = null;
+    scrollState.readSaveTs = 0;
+    if (targetChatId && targetTs) {
+      const prevSent = scrollState.lastSavedReadTs.get(targetChatId) || 0;
+      if (targetTs > prevSent) {
+        scrollState.lastSavedReadTs.set(targetChatId, targetTs);
+        Chat.markChatRead(state.user.uid, targetChatId, targetTs).catch(() => {});
+      }
+    }
+  }
+
+  if (chatId && chatId === state.activeChatId && state.messagesLoaded) {
+    // Зафиксировать актуальную позицию скролла перед выходом из чата.
+    const payload = state.stickToBottom ? null : capturePersistableAnchor(dom.messages);
+    if (payload !== null || getChatMeta(chatId)?.scroll) {
+      scrollState.scrollSaveChatId = chatId;
+      scrollState.scrollSavePayload = payload;
+    }
+  }
+
+  if (scrollState.scrollSaveTimer || (scrollState.scrollSaveChatId && (!chatId || scrollState.scrollSaveChatId === chatId))) {
+    window.clearTimeout(scrollState.scrollSaveTimer);
+    scrollState.scrollSaveTimer = 0;
+    const targetChatId = scrollState.scrollSaveChatId;
+    const targetPayload = scrollState.scrollSavePayload;
+    scrollState.scrollSaveChatId = null;
+    scrollState.scrollSavePayload = undefined;
+    if (targetChatId && targetPayload !== undefined) {
+      const currentSaved = getChatMeta(targetChatId)?.scroll || null;
+      if (targetPayload || currentSaved) {
+        Chat.setChatScrollAnchor(state.user.uid, targetChatId, targetPayload).catch(() => {});
+      }
+    }
+  }
+}
+
+/**
+ * Оценить, докуда дочитан открытый чат, на основе видимой области экрана.
+ * Не отмечает ничего, пока чат скрыт или не загружены сообщения / reads.
+ */
+export function evaluateReadProgress({ immediate = false } = {}) {
+  const chatId = state.activeChatId;
+  if (!chatId || !state.user || !state.readsLoaded || !state.messagesLoaded) return;
+  if (!isChatPanelVisible()) return;
+  const container = dom.messages;
+  if (!container || container.clientHeight <= 0) return;
+
+  const chat = state.chats.get(chatId) || null;
+  let targetTs = 0;
+
+  if (state.stickToBottom) {
+    targetTs = state.messages.length
+      ? (Number(state.messages[state.messages.length - 1].timestamp) || 0)
+      : (Number(chat?.lastMessage?.timestamp) || 0);
+  } else {
+    const containerRect = container.getBoundingClientRect();
+    const nodes = container.querySelectorAll('.message[data-msg-id]');
+    for (const el of nodes) {
+      const rect = el.getBoundingClientRect();
+      // Сообщение уже ушло выше экрана или полностью видно внизу, либо длинный
+      // пост просмотрен хотя бы на заметную верхнюю часть.
+      const seen = rect.bottom <= containerRect.bottom + 24
+        || (rect.top < containerRect.bottom - 96 && rect.height > containerRect.height * 0.65);
+      if (seen) {
+        const ts = Number(el.dataset.msgTs) || 0;
+        if (ts > targetTs) targetTs = ts;
+      } else if (rect.top >= containerRect.bottom) {
+        break;
+      }
+    }
+  }
+
+  const currentRead = Number(state.reads.get(chatId)) || 0;
+  if (targetTs > currentRead) {
+    state.reads.set(chatId, targetTs);
+    updateScrollBottomButton();
+    scheduleChatListRender();
+    scheduleMarkChatRead(chatId, targetTs, { immediate: immediate || state.stickToBottom });
+  } else {
+    updateScrollBottomButton();
+  }
+}
+
+/**
+ * Реакция на внешний откат прочтения (например, «Отметить непрочитанным»
+ * из меню или на другом устройстве), когда этот чат сейчас открыт.
+ */
+export function applyExternalUnreadReset(chatId, newReadTs) {
+  if (!chatId || chatId !== state.activeChatId) return;
+  scrollState.lastSavedReadTs.set(chatId, newReadTs);
+  state.unreadDivider = computeUnreadDivider(chatId);
+  if (state.unreadDivider) {
+    state.stickToBottom = false;
+    if (isMessagesLayoutReady()) {
+      scrollState.anchor = captureAnchor(dom.messages, { allowDivider: false });
+    }
+  }
+  scheduleMessagesRender();
+  updateScrollBottomButton();
+}
+
+/** Удержать позицию скролла при изменении размеров элементов (картинки/видео/окно). */
+function reconcileScrollOnResize() {
+  const container = dom.messages;
+  if (!container || container.clientHeight <= 0 || !state.activeChatId || !state.messagesLoaded) return;
+
+  if (scrollState.pendingTarget) {
+    const dividerEl = state.messageNodes.get('u')?.el || null;
+    applyPendingScrollTarget(container, dividerEl);
+    updateScrollBottomButton();
+    evaluateReadProgress();
+    return;
+  }
+
+  if (state.stickToBottom) {
+    setScrollTopImmediate(container, container.scrollHeight - container.clientHeight);
+  } else if (scrollState.anchor) {
+    restoreAnchor(container, scrollState.anchor);
+  }
+  updateScrollBottomButton();
+  evaluateReadProgress();
+}
+
+/** Наблюдать за ResizeObserver для ленты и новых элементов сообщений. */
+function observeLayoutNodes(container, created) {
+  if (typeof ResizeObserver !== 'function') return;
+  if (!layoutResizeObserver) {
+    layoutResizeObserver = new ResizeObserver(() => {
+      reconcileScrollOnResize();
+    });
+  }
+  if (!observedNodes.has(container)) {
+    layoutResizeObserver.observe(container);
+    observedNodes.add(container);
+  }
+  for (const el of created) {
+    if (!observedNodes.has(el)) {
+      layoutResizeObserver.observe(el);
+      observedNodes.add(el);
+    }
+  }
+}
+
+/** Обработчик ручного скролла пользователя в ленте. */
+function handleMessagesScroll() {
+  const container = dom.messages;
+  if (!container || container.clientHeight <= 0 || !state.activeChatId || !state.messagesLoaded) return;
+
+  // Игнорируем событие scroll, вызванное нашей программной установкой scrollTop.
+  if (
+    scrollState.programmaticTop !== null
+    && Math.abs(container.scrollTop - scrollState.programmaticTop) <= 2
+  ) {
+    scrollState.programmaticTop = null;
+    scrollState.lastScrollTop = container.scrollTop;
+    return;
+  }
+  scrollState.programmaticTop = null;
+
+  const prevTop = scrollState.lastScrollTop;
+  const currentTop = container.scrollTop;
+  scrollState.lastScrollTop = currentTop;
+
+  const atBottom = isAtBottom(container);
+  // Если мы прижаты к низу и пользователь НЕ крутил вверх (scrollTop не падал),
+  // а просто вырос scrollHeight (например, догрузилась картинка внизу),
+  // не сбрасываем stickToBottom, а дотягиваем вниз.
+  if (state.stickToBottom && !atBottom && currentTop >= prevTop - 2 && !scrollState.userInteracted) {
+    setScrollTopImmediate(container, container.scrollHeight - container.clientHeight);
+    updateScrollBottomButton();
+    evaluateReadProgress();
+    return;
+  }
+
+  scrollState.userInteracted = true;
+  scrollState.pendingTarget = null;
+  state.dividerScrollPending = false;
+
+  if (atBottom) {
+    const becameBottom = !state.stickToBottom;
+    state.stickToBottom = true;
+    scrollState.anchor = null;
+    if (becameBottom) {
+      scheduleSaveScrollAnchor(null);
+      scheduleChatListRender();
+    }
+  } else {
+    state.stickToBottom = false;
+    scrollState.anchor = captureAnchor(container, { allowDivider: true });
+    scheduleSaveScrollAnchor();
+  }
+
+  updateScrollBottomButton();
+  evaluateReadProgress();
+}
+
+/** Подключить все слушатели скролла, догрузки медиа и сохранения позиции. */
+export function initMessagesScroll() {
+  if (scrollInitialized || !dom.messages) return;
+  scrollInitialized = true;
+  const container = dom.messages;
+
+  // Любое явное взаимодействие пользователя с лентой сбрасывает ожидание программного скролла.
+  const markManualInput = () => {
+    scrollState.programmaticTop = null;
+    scrollState.userInteracted = true;
+  };
+  container.addEventListener('wheel', markManualInput, { passive: true });
+  container.addEventListener('touchstart', markManualInput, { passive: true });
+  container.addEventListener('pointerdown', markManualInput, { passive: true });
+
+  let scrollFrame = 0;
+  container.addEventListener('scroll', () => {
+    if (scrollFrame) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      handleMessagesScroll();
+    });
+  }, { passive: true });
+
+  // Событие load у <img> / loadedmetadata у <video> не всплывает, но ловится на capture:
+  // выравниваем скролл сразу при загрузке любой картинки/медиа (включая Markdown).
+  const onMediaReady = () => {
+    reconcileScrollOnResize();
+  };
+  container.addEventListener('load', onMediaReady, true);
+  container.addEventListener('loadedmetadata', onMediaReady, true);
+
+  dom.scrollBottomBtn?.addEventListener('click', () => {
+    scrollMessagesToBottom({ smooth: true });
+  });
+
+  // Экранная клавиатура уменьшает видимую область. Если лента прижата к низу,
+  // остаёмся внизу; иначе удерживаем текущий якорь.
+  window.visualViewport?.addEventListener('resize', () => {
+    requestAnimationFrame(() => reconcileScrollOnResize());
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      evaluateReadProgress();
+      scheduleChatListRender();
+    } else {
+      flushPendingPersistence();
+    }
+  });
+
+  window.addEventListener('pagehide', () => {
+    flushPendingPersistence();
+  });
+}
+
 /** Перерисовать область сообщений активного чата. */
 export function renderMessages() {
   const chat = state.chats.get(state.activeChatId) || null;
   const showSender = Boolean(chat) && (chat.type === 'group' || chat.type === 'channel');
   const container = dom.messages;
   const wasStick = state.stickToBottom;
-  const prevScrollTop = container.scrollTop;
   const divider = state.unreadDivider && state.unreadDivider.chatId === state.activeChatId
     ? state.unreadDivider
     : null;
@@ -127,6 +870,12 @@ export function renderMessages() {
     state.messageNodes = new Map();
     state.messageNodesChatId = state.activeChatId;
   }
+
+  // Если цель открытия уже отработала ранее и мы не прижаты к низу,
+  // фиксируем актуальный якорь ДО изменения DOM (до перестановки/вставки узлов).
+  const preRenderAnchor = (!scrollState.pendingTarget && !wasStick && state.messagesLoaded && isMessagesLayoutReady())
+    ? (scrollState.anchor || captureAnchor(container, { allowDivider: true }))
+    : null;
 
   const previousNodes = state.messageNodes;
   const nextNodes = new Map();
@@ -185,30 +934,28 @@ export function renderMessages() {
 
   syncMessageList(container, ordered);
   state.messageNodes = nextNodes;
-
-  // При входе в чат с непрочитанными — прокручиваем к разделителю, а не вниз.
-  // Синхронно: rAF в фоновой вкладке может не сработать.
-  if (state.dividerScrollPending) {
-    state.dividerScrollPending = false;
-    if (dividerEl) {
-      const containerRect = container.getBoundingClientRect();
-      const dividerRect = dividerEl.getBoundingClientRect();
-      container.scrollTop += (dividerRect.top - containerRect.top) - 12;
-    } else {
-      container.scrollTop = container.scrollHeight;
-    }
-  } else if (wasStick) {
-    // Автопрокрутка вниз при новых сообщениях, если пользователь у нижнего края.
-    requestAnimationFrame(() => {
-      container.scrollTop = container.scrollHeight;
-    });
-  } else {
-    // Пользователь читает историю — сохраняем позицию скролла.
-    container.scrollTop = prevScrollTop;
-  }
+  observeLayoutNodes(container, created);
 
   // Эмодзи разбираем только в новых узлах, а не во всей истории заново.
   for (const el of created) Emoji.parse(el);
+
+  // Позиционируем скролл только когда первый реальный снимок сообщений уже загружен
+  // и контейнер видим (иначе не сбрасываем pendingTarget преждевременно).
+  if (state.messagesLoaded && isMessagesLayoutReady()) {
+    if (scrollState.pendingTarget) {
+      applyPendingScrollTarget(container, dividerEl);
+    } else if (wasStick) {
+      setScrollTopImmediate(container, container.scrollHeight - container.clientHeight);
+    } else if (preRenderAnchor) {
+      if (restoreAnchor(container, preRenderAnchor)) {
+        scrollState.anchor = preRenderAnchor;
+      }
+    }
+    updateScrollBottomButton();
+    evaluateReadProgress();
+  } else {
+    updateScrollBottomButton();
+  }
 
   setupViewsObserver(chat, visible, created);
   renderPinBar();
@@ -339,14 +1086,7 @@ function findMessageElement(msgId) {
 
 /** Прокрутить к сообщению и подсветить его. false — сообщение не загружено. */
 export function flashMessage(msgId) {
-  const el = findMessageElement(msgId);
-  if (!el) return false;
-  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  el.classList.remove('flash');
-  void el.offsetWidth; // перезапуск анимации
-  el.classList.add('flash');
-  window.setTimeout(() => el.classList.remove('flash'), 1200);
-  return true;
+  return focusMessageElement(msgId, { instant: false, flash: true });
 }
 
 /** Регулярка ссылок, @упоминаний и #хэштегов в компактных превью. */
@@ -480,12 +1220,7 @@ function openSavedSource(savedFrom) {
     toast('Исходный чат больше недоступен');
     return;
   }
-  selectChat(savedFrom.chatId);
-  window.setTimeout(() => {
-    if (state.activeChatId === savedFrom.chatId && !flashMessage(savedFrom.msgId)) {
-      toast('Исходное сообщение не подгружено в историю');
-    }
-  }, 450);
+  selectChat(savedFrom.chatId, { targetMsgId: savedFrom.msgId });
 }
 
 /** Собрать DOM одного сообщения. */
@@ -494,6 +1229,7 @@ function buildMessageElement(message, showSender) {
   const chat = state.chats.get(state.activeChatId) || null;
   const wrap = createEl('div', `message ${own ? 'own' : 'other'}`);
   wrap.dataset.msgId = message.id;
+  wrap.dataset.msgTs = String(Number(message.timestamp) || 0);
   wrap.tabIndex = 0; // ТВ-пульт и клавиатура: Enter открывает меню
 
   if (showSender) {
@@ -679,8 +1415,8 @@ function buildMessageElement(message, showSender) {
   return wrap;
 }
 
-/** Сбросить отложенные перерисовки ленты и наблюдатель просмотров. */
-export function resetMessages() {
+/** Сбросить отложенные перерисовки ленты, наблюдатели и временное состояние скролла. */
+export function resetMessages({ resetSavedReads = false } = {}) {
   cancelAnimationFrame(messagesRenderHandle);
   messagesRenderHandle = 0;
   window.clearTimeout(messagesRenderFallback);
@@ -689,6 +1425,26 @@ export function resetMessages() {
   messagesObserver = null;
   messagesObserverChatId = null;
   viewsPending.clear();
+
+  layoutResizeObserver?.disconnect();
+  observedNodes.clear();
+  window.clearTimeout(scrollState.programmaticResetTimer);
+  window.clearTimeout(scrollState.readSaveTimer);
+  window.clearTimeout(scrollState.scrollSaveTimer);
+  scrollState.chatId = null;
+  scrollState.pendingTarget = null;
+  scrollState.anchor = null;
+  scrollState.userInteracted = false;
+  scrollState.programmaticTop = null;
+  scrollState.lastScrollTop = 0;
+  scrollState.readSaveTimer = 0;
+  scrollState.readSaveChatId = null;
+  scrollState.readSaveTs = 0;
+  scrollState.scrollSaveTimer = 0;
+  scrollState.scrollSaveChatId = null;
+  scrollState.scrollSavePayload = undefined;
+  if (resetSavedReads) scrollState.lastSavedReadTs.clear();
+  updateScrollBottomButton();
 }
 
 let lightboxInitialized = false;
@@ -742,7 +1498,7 @@ function buildAttachmentBlock(attachment) {
   }
 
   if (mime.startsWith('image/')) {
-    const btn = createEl('button', 'attachment-image-btn');
+    const btn = createEl('button', 'attachment-image-btn is-loading');
     btn.type = 'button';
     btn.title = 'Открыть на весь экран';
     const img = document.createElement('img');
@@ -751,6 +1507,13 @@ function buildAttachmentBlock(attachment) {
     img.alt = name;
     img.loading = 'lazy';
     img.decoding = 'async';
+    const done = () => {
+      btn.classList.remove('is-loading');
+      reconcileScrollOnResize();
+    };
+    img.addEventListener('load', done, { once: true });
+    img.addEventListener('error', done, { once: true });
+    if (img.complete) btn.classList.remove('is-loading');
     btn.append(img);
     btn.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -775,10 +1538,17 @@ function buildAttachmentBlock(attachment) {
   if (mime.startsWith('video/')) {
     const box = createEl('div', 'attachment-video');
     const video = document.createElement('video');
+    video.className = 'is-loading';
     video.controls = true;
     video.playsInline = true;
     video.preload = 'metadata';
     video.src = url;
+    const done = () => {
+      video.classList.remove('is-loading');
+      reconcileScrollOnResize();
+    };
+    video.addEventListener('loadedmetadata', done, { once: true });
+    video.addEventListener('error', done, { once: true });
     const meta = createEl('div', 'attachment-media-meta', `${name} · ${sizeLabel}`);
     box.append(video, meta);
     wrap.append(box);

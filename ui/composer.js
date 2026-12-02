@@ -1,11 +1,12 @@
-import * as Chat from '../services/chat.js?v=26.12.02.03';
-import * as Media from '../services/media.js?v=26.12.02.03';
-import * as Emoji from '../emoji.js?v=26.12.02.03';
-import { dom } from './dom.js?v=26.12.02.03';
-import { toggleReaction } from './message-menu.js?v=26.12.02.03';
-import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.12.02.03';
-import { state } from './state.js?v=26.12.02.03';
-import { isTouchDevice, toast } from './utils.js?v=26.12.02.03';
+import * as Chat from '../services/chat.js?v=26.12.02.04';
+import * as Media from '../services/media.js?v=26.12.02.04';
+import * as Emoji from '../emoji.js?v=26.12.02.04';
+import { dom } from './dom.js?v=26.12.02.04';
+import { toggleReaction } from './message-menu.js?v=26.12.02.04';
+import { scrollMessagesToBottom } from './messages.js?v=26.12.02.04';
+import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.12.02.04';
+import { state } from './state.js?v=26.12.02.04';
+import { isTouchDevice, toast } from './utils.js?v=26.12.02.04';
 
 /**
  * Поле ввода, черновики, отправка, ответ и редактирование
@@ -291,7 +292,7 @@ async function handleSendMessage(event) {
   if (mode?.type !== 'edit') clearDraft(chatId);
   dom.composerContext.classList.add('hidden');
   state.composerMode = null;
-  state.stickToBottom = true;
+  if (mode?.type !== 'edit') state.stickToBottom = true;
 
   try {
     if (mode?.type === 'edit') {
@@ -305,10 +306,12 @@ async function handleSendMessage(event) {
           text: Chat.messageSnippet(mode.message.text || Chat.attachmentPreviewText(mode.message.attachment)),
         },
       });
+      scrollMessagesToBottom({ smooth: false });
     } else {
       await Chat.sendMessage(chatId, state.user.uid, text, {
         attachment: uploadedAttachment,
       });
+      scrollMessagesToBottom({ smooth: false });
     }
   } catch (error) {
     console.error(error);

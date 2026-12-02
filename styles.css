@@ -658,9 +658,20 @@ textarea:-webkit-autofill {
 }
 
 /* Лента сообщений */
+.messages-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .messages {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overflow-anchor: none;
+  overscroll-behavior-y: contain;
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -670,6 +681,54 @@ textarea:-webkit-autofill {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
+}
+
+.scroll-bottom-btn {
+  position: absolute;
+  right: 18px;
+  bottom: 16px;
+  z-index: 5;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+.scroll-bottom-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent);
+}
+.scroll-bottom-btn:active {
+  transform: scale(0.95);
+}
+.scroll-bottom-btn.hidden {
+  display: none;
+}
+.scroll-bottom-badge {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  pointer-events: none;
+}
+.scroll-bottom-badge.hidden {
+  display: none;
 }
 
 .messages-empty {
@@ -1057,6 +1116,8 @@ textarea:-webkit-autofill {
 }
 .markdown-body img.markdown-image {
   display: block;
+  width: auto;
+  height: auto;
   max-width: 100%;
   max-height: 520px;
   margin: 0.4em 0;
@@ -1651,6 +1712,10 @@ textarea:-webkit-autofill {
 
   .messages {
     padding: 12px;
+  }
+  .scroll-bottom-btn {
+    right: 12px;
+    bottom: 12px;
   }
   .chat-header {
     padding: 10px 12px;
@@ -5163,6 +5228,11 @@ html[data-theme='light'] .call-stage:not(.mode-video) {
   overflow: hidden;
   line-height: 0;
 }
+.attachment-image-btn.is-loading {
+  min-width: 180px;
+  min-height: 120px;
+  background: rgba(128, 128, 128, 0.14);
+}
 .attachment-image {
   display: block;
   max-width: 100%;
@@ -5183,6 +5253,10 @@ html[data-theme='light'] .call-stage:not(.mode-video) {
   border-radius: 10px;
   display: block;
   background: #000;
+}
+.attachment-video video.is-loading {
+  width: min(320px, 100%);
+  min-height: 180px;
 }
 .attachment-media-meta {
   font-size: 11px;

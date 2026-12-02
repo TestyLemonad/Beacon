@@ -1,11 +1,10 @@
-import * as Chat from '../services/chat.js?v=26.12.02.03';
-import { buildChatListItem, sortedChats, visibleChats } from './chat-list.js?v=26.12.02.03';
-import { openChannelPreview, openChannelReadOnly, selectChat } from './chat-view.js?v=26.12.02.03';
-import { dom } from './dom.js?v=26.12.02.03';
-import { flashMessage } from './messages.js?v=26.12.02.03';
-import { CHAT_TYPE_ICONS, applyChatAvatar, applyProfileAvatar, buildNameWithStatus, buildUserNameWithStatus, chatStatusFor, getChatTitle, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.03';
-import { deepLink, state } from './state.js?v=26.12.02.03';
-import { createEl, formatListTime, plural, toast } from './utils.js?v=26.12.02.03';
+import * as Chat from '../services/chat.js?v=26.12.02.04';
+import { buildChatListItem, sortedChats, visibleChats } from './chat-list.js?v=26.12.02.04';
+import { openChannelPreview, openChannelReadOnly, selectChat } from './chat-view.js?v=26.12.02.04';
+import { dom } from './dom.js?v=26.12.02.04';
+import { CHAT_TYPE_ICONS, applyChatAvatar, applyProfileAvatar, buildNameWithStatus, buildUserNameWithStatus, chatStatusFor, getChatTitle, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.04';
+import { deepLink, state } from './state.js?v=26.12.02.04';
+import { createEl, formatListTime, plural, toast } from './utils.js?v=26.12.02.04';
 
 /**
  * Поиск: пользователи по @юзернейму, каналы, свои чаты и сообщения
@@ -297,13 +296,7 @@ function buildMessageResultRow(item) {
 /** Перейти из результата поиска к сообщению в чате. */
 function openSearchMessage(item) {
   exitSearchMode();
-  selectChat(item.chatId);
-  // Лента подгружается подпиской — пробуем подсветить сообщение.
-  window.setTimeout(() => {
-    if (state.activeChatId === item.chatId && !flashMessage(item.msgId)) {
-      toast('Сообщение не подгружено в историю — оно выше загруженных');
-    }
-  }, 450);
+  selectChat(item.chatId, { targetMsgId: item.msgId });
 }
 
 /** Панель фильтров поиска сообщений: чат / автор / период. */
