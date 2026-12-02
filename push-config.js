@@ -4,7 +4,7 @@ export const vapidKey =
 
 // Постоянный публичный HTTPS-адрес публикации CloudPub (из личного кабинета/вывода clo publish).
 // Замените плейсхолдер на свой поддомен *.cloudpub.ru, без завершающего «/».
-export const apiBaseUrl = 'https://REPLACE-ME.cloudpub.ru';
+export const apiBaseUrl = 'https://reticently-competent-schnauzer.cloudpub.ru/';
 export function apiUrl(path) {
-  return `${apiBaseUrl.replace(/\/+$/, '')}/${String(path).replace(/^\/+/, '')}`;
+    return `${apiBaseUrl.replace(/\/+$/, '')}/${String(path).replace(/^\/+/, '')}`;
 }
