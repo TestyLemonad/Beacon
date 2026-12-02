@@ -462,7 +462,13 @@
       "chat_group_1": {
         "pinnedAt": 1728724400,
         "folders": { "folder_1": true },
-        "muted": true
+        "muted": true,
+        "scroll": {
+          "msgId": "msg_1",
+          "ts": 1728723605,
+          "offset": 12,
+          "updatedAt": 1728724500
+        }
       },
       "chat_private_1": {
         "archived": true,

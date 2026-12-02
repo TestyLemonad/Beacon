@@ -1,14 +1,14 @@
-import * as Chat from '../services/chat.js?v=26.12.02.03';
-import * as Emoji from '../emoji.js?v=26.12.02.03';
-import { archivedChats, openChatCtxMenu } from './chat-list-menu.js?v=26.12.02.03';
-import { selectChat } from './chat-view.js?v=26.12.02.03';
-import { dom } from './dom.js?v=26.12.02.03';
-import { syncMessageList } from './messages.js?v=26.12.02.03';
-import { chatMuteInfo, isChatMuted } from './notifications.js?v=26.12.02.03';
-import { closePrefsModal } from './prefs.js?v=26.12.02.03';
-import { CHAT_TYPE_ICONS, applyChatAvatar, buildNameWithStatus, chatItemStatus, chatStatusFor, createIcon, getChatPreview, getChatStatus, getChatTitle, getPrivatePeerUid, hydrateUsers } from './profile-view.js?v=26.12.02.03';
-import { DEV_CHANNEL_ID, state } from './state.js?v=26.12.02.03';
-import { createEl, formatListTime, toast } from './utils.js?v=26.12.02.03';
+import * as Chat from '../services/chat.js?v=26.12.02.04';
+import * as Emoji from '../emoji.js?v=26.12.02.04';
+import { archivedChats, openChatCtxMenu } from './chat-list-menu.js?v=26.12.02.04';
+import { isChatPanelVisible, selectChat } from './chat-view.js?v=26.12.02.04';
+import { dom } from './dom.js?v=26.12.02.04';
+import { syncMessageList } from './messages.js?v=26.12.02.04';
+import { chatMuteInfo, isChatMuted } from './notifications.js?v=26.12.02.04';
+import { closePrefsModal } from './prefs.js?v=26.12.02.04';
+import { CHAT_TYPE_ICONS, applyChatAvatar, buildNameWithStatus, chatItemStatus, chatStatusFor, createIcon, getChatPreview, getChatStatus, getChatTitle, getPrivatePeerUid, hydrateUsers } from './profile-view.js?v=26.12.02.04';
+import { DEV_CHANNEL_ID, state } from './state.js?v=26.12.02.04';
+import { createEl, formatListTime, toast } from './utils.js?v=26.12.02.04';
 
 /**
  * Список чатов, архив и промо-канал @dev
@@ -36,7 +36,7 @@ export function getChatMeta(chatId) {
 function isChatUnread(chatId, chat) {
   const last = chat?.lastMessage;
   if (!last?.timestamp || last.sender === state.user?.uid) return false;
-  if (chatId === state.activeChatId && state.stickToBottom) return false;
+  if (chatId === state.activeChatId && state.stickToBottom && isChatPanelVisible()) return false;
   const mineRead = Number(state.reads.get(chatId)) || 0;
   return last.timestamp > mineRead;
 }
@@ -101,11 +101,30 @@ function ensureUnreadCount(item, chatId, chat) {
     return;
   }
 
+  const mineRead = Number(state.reads.get(chatId)) || 0;
+  if (
+    chatId === state.activeChatId
+    && state.messagesLoaded
+    && state.messages.length
+    && (Number(state.messages[0].timestamp) || 0) <= mineRead
+  ) {
+    let count = 0;
+    for (const message of state.messages) {
+      if (message.sender === state.user.uid) continue;
+      if (state.blocked.has(message.sender)) continue;
+      if (state.localDeleted.has(`${chatId}/${message.id}`)) continue;
+      if ((Number(message.timestamp) || 0) > mineRead) count += 1;
+    }
+    state.unreadCounts.set(chatId, { key, count });
+    applyUnreadBadge(item, count);
+    return;
+  }
+
   const fetchKey = `${chatId}:${key}`;
   if (state.unreadFetches.has(fetchKey)) return;
   state.unreadFetches.add(fetchKey);
 
-  Chat.countUnreadMessages(chatId, state.user.uid, Number(state.reads.get(chatId)) || 0)
+  Chat.countUnreadMessages(chatId, state.user.uid, mineRead)
     .then((count) => {
       state.unreadCounts.set(chatId, { key, count });
       document.querySelectorAll(`.chat-item[data-chat-id="${CSS.escape(chatId)}"]`)

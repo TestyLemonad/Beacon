@@ -1,17 +1,32 @@
-import { updatePushFocus } from '../services/push.js?v=26.12.02.03';
-import * as Chat from '../services/chat.js?v=26.12.02.03';
-import * as Emoji from '../emoji.js?v=26.12.02.03';
-import { updateCallButtons } from './calls.js?v=26.12.02.03';
-import { renderChatList } from './chat-list.js?v=26.12.02.03';
-import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=26.12.02.03';
-import { autoGrowComposer, cancelComposerMode, clearOwnTyping, restoreDraftIntoComposer } from './composer.js?v=26.12.02.03';
-import { dom } from './dom.js?v=26.12.02.03';
-import { closeMsgMenu } from './message-menu.js?v=26.12.02.03';
-import { buildMessageText, flashMessage, renderMessages, resetMessages, scheduleMessagesRender } from './messages.js?v=26.12.02.03';
-import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.03';
-import { exitSearchMode, syncChatUrl } from './search.js?v=26.12.02.03';
-import { state } from './state.js?v=26.12.02.03';
-import { createEl, plural, toast } from './utils.js?v=26.12.02.03';
+import { updatePushFocus } from '../services/push.js?v=26.12.02.04';
+import * as Chat from '../services/chat.js?v=26.12.02.04';
+import * as Emoji from '../emoji.js?v=26.12.02.04';
+import { updateCallButtons } from './calls.js?v=26.12.02.04';
+import { renderChatList } from './chat-list.js?v=26.12.02.04';
+import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=26.12.02.04';
+import { autoGrowComposer, cancelComposerMode, clearOwnTyping, restoreDraftIntoComposer } from './composer.js?v=26.12.02.04';
+import { dom } from './dom.js?v=26.12.02.04';
+import { closeMsgMenu } from './message-menu.js?v=26.12.02.04';
+import {
+  applyExternalUnreadReset,
+  buildMessageText,
+  evaluateReadProgress,
+  flashMessage,
+  flushPendingPersistence,
+  focusMessageTarget,
+  hasUserScrolledChat,
+  initMessagesScroll,
+  prepareChatScroll,
+  reapplyInitialScroll,
+  renderMessages,
+  resetMessages,
+  scheduleMessagesRender,
+  updateScrollBottomButton,
+} from './messages.js?v=26.12.02.04';
+import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.04';
+import { exitSearchMode, syncChatUrl } from './search.js?v=26.12.02.04';
+import { state } from './state.js?v=26.12.02.04';
+import { createEl, plural, toast } from './utils.js?v=26.12.02.04';
 
 /**
  * Активный чат, предпросмотр канала, закрепы и лента
@@ -35,6 +50,7 @@ export function clearChatScoped() {
   state.subscriptions.messages = null;
   state.messageNodes = new Map();
   state.messageNodesChatId = null;
+  state.messagesLoaded = false;
   resetMessages();
   state.typingMap = new Map();
   state.peerReadTs = 0;
@@ -108,20 +124,15 @@ export function setupChatScoped(chatId, chat) {
   }, 2500);
 }
 
-/** Отметить активный чат прочитанным до последнего сообщения. */
-function markActiveChatRead() {
-  if (!state.activeChatId || !state.user) return;
-  const chat = state.chats.get(state.activeChatId) || null;
-  const lastTs = state.messages.length
-    ? state.messages[state.messages.length - 1].timestamp
-    : chat?.lastMessage?.timestamp;
-  if (!lastTs) return;
-
-  const mine = Number(state.reads.get(state.activeChatId)) || 0;
-  if (lastTs <= mine) return;
-
-  state.reads.set(state.activeChatId, lastTs);
-  Chat.markChatRead(state.user.uid, state.activeChatId, lastTs).catch(() => {});
+/** Видима ли панель открытого чата пользователю прямо сейчас. */
+export function isChatPanelVisible() {
+  if (!state.activeChatId) return false;
+  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return false;
+  if (dom.chatView?.classList.contains('hidden')) return false;
+  if (typeof window !== 'undefined' && window.innerWidth <= 768 && !document.body.classList.contains('chat-open')) {
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -129,13 +140,70 @@ function markActiveChatRead() {
  * null — новых сообщений нет (последнее сообщение моё или уже прочитано).
  * @returns {{chatId: string, ts: number}|null}
  */
-function computeUnreadDivider(chatId) {
+export function computeUnreadDivider(chatId) {
   const chat = state.chats.get(chatId) || null;
   const last = chat?.lastMessage;
   if (!last?.timestamp || last.sender === state.user?.uid) return null;
   const mine = Number(state.reads.get(chatId)) || 0;
   if (last.timestamp <= mine) return null;
   return { chatId, ts: mine };
+}
+
+/** Синхронизировать активный чат при обновлении /user_reads с сервера (вход или другое устройство). */
+export function syncActiveChatReadsFromServer(prevReads, nextReads, firstLoad = false) {
+  const chatId = state.activeChatId;
+  if (!chatId || !state.user) return;
+  const prevTs = Number(prevReads?.get(chatId)) || 0;
+  const nextTs = Number(nextReads?.get(chatId)) || 0;
+
+  if (firstLoad) {
+    if (!hasUserScrolledChat()) {
+      const divider = computeUnreadDivider(chatId);
+      if (divider) {
+        state.unreadDivider = divider;
+        reapplyInitialScroll({ type: 'divider' });
+      } else {
+        evaluateReadProgress();
+      }
+    } else {
+      evaluateReadProgress();
+    }
+    updateScrollBottomButton();
+    return;
+  }
+
+  if (nextTs < prevTs) {
+    applyExternalUnreadReset(chatId, nextTs);
+    return;
+  }
+
+  if (nextTs > prevTs) {
+    const chat = state.chats.get(chatId) || null;
+    const lastTs = state.messages.length
+      ? (Number(state.messages[state.messages.length - 1].timestamp) || 0)
+      : (Number(chat?.lastMessage?.timestamp) || 0);
+    if (lastTs && nextTs >= lastTs && state.unreadDivider) {
+      state.unreadDivider = null;
+      scheduleMessagesRender();
+    }
+    updateScrollBottomButton();
+  }
+}
+
+/** Применить сохранённую в /user_chat_meta позицию при холодном старте, если чат уже открыт. */
+export function syncActiveChatMetaFromServer(firstLoad = false) {
+  const chatId = state.activeChatId;
+  if (!chatId || !firstLoad || hasUserScrolledChat()) return;
+  if (state.unreadDivider && state.unreadDivider.chatId === chatId) return;
+  const savedScroll = state.chatMeta.get(chatId)?.scroll;
+  if (savedScroll && savedScroll.msgId && !savedScroll.atBottom) {
+    reapplyInitialScroll({
+      type: 'anchor',
+      msgId: savedScroll.msgId,
+      ts: Number(savedScroll.ts) || 0,
+      offset: Number(savedScroll.offset),
+    });
+  }
 }
 
 /** Разделитель «Новые сообщения» в ленте. */
@@ -168,16 +236,19 @@ export function updateChatStatus() {
 }
 
 /** Открыть чат: подписаться на сообщения, отрисовать панель. */
-export function selectChat(chatId) {
+export function selectChat(chatId, options = {}) {
+  const targetMsgId = options?.targetMsgId || null;
   state.channelPreview = null;
   closeChatMenu();
   closeMsgMenu();
   cancelComposerMode();
   state.pinIndex = 0;
 
+  const wasHiddenOnMobile = window.innerWidth <= 768 && !document.body.classList.contains('chat-open');
   const chatChanged = state.activeChatId !== chatId;
   const previousChatId = state.activeChatId;
   if (chatChanged) {
+    flushPendingPersistence(previousChatId);
     clearOwnTyping();
     // Канал, который читали без подписки, не должен оставаться в памяти
     // как «мой чат» после перехода в другой.
@@ -192,20 +263,20 @@ export function selectChat(chatId) {
   if (chatChanged) {
     clearChatScoped();
     state.messages = [];
+    state.messagesLoaded = false;
     // Вход в чат с непрочитанными: встаём на границу новых сообщений,
-    // а не прокручиваем сразу в самый низ.
-    state.unreadDivider = computeUnreadDivider(chatId);
-    state.dividerScrollPending = Boolean(state.unreadDivider);
-    state.stickToBottom = !state.unreadDivider;
+    // а иначе — на сохранённую позицию скролла или в самый низ.
+    state.unreadDivider = state.readsLoaded ? computeUnreadDivider(chatId) : null;
+    prepareChatScroll(chatId, { targetMsgId });
 
     state.subscriptions.messages = Chat.subscribeToMessages(
       chatId,
       (messages) => {
         state.messages = messages;
+        state.messagesLoaded = true;
         renderMessages();
-        // Чат открыт и лента внизу — сразу отмечаем прочитанным.
-        if (chatId === state.activeChatId && state.stickToBottom) {
-          markActiveChatRead();
+        if (chatId === state.activeChatId) {
+          evaluateReadProgress();
           renderChatList();
         }
       },
@@ -214,10 +285,21 @@ export function selectChat(chatId) {
 
     const chat = state.chats.get(chatId) || null;
     if (chat) setupChatScoped(chatId, chat);
+  } else if (targetMsgId) {
+    focusMessageTarget(targetMsgId, { flash: true });
+  } else if (wasHiddenOnMobile) {
+    const divider = state.readsLoaded ? computeUnreadDivider(chatId) : null;
+    if (divider && (!state.unreadDivider || divider.ts >= state.unreadDivider.ts)) {
+      state.unreadDivider = divider;
+      reapplyInitialScroll({ type: 'divider' });
+    } else {
+      evaluateReadProgress();
+    }
+  } else {
+    evaluateReadProgress();
   }
 
   restoreDraftIntoComposer(); // черновик этого чата — в поле ввода
-  markActiveChatRead();
   renderChatList();
   renderMainPanel();
   // Ссылка ?u=@… живёт вместе с открытым чатом: по ней можно поделиться.
@@ -227,6 +309,7 @@ export function selectChat(chatId) {
 
 /** Полностью снять активный чат (например, отписались от канала). */
 export function closeActiveChat() {
+  flushPendingPersistence(state.activeChatId);
   closeChatMenu();
   closeMsgMenu();
   cancelComposerMode();
@@ -239,6 +322,7 @@ export function closeActiveChat() {
   state.activeChatId = null;
   updatePushFocus(null).catch(() => {});
   state.messages = [];
+  state.messagesLoaded = false;
   state.stickToBottom = true;
   renderChatList();
   renderMainPanel();
@@ -454,37 +538,14 @@ function cyclePin() {
 
 /** Навесить обработчики интерфейса этого модуля. */
 export function initChatView() {
-  dom.backBtn.addEventListener('click', () => document.body.classList.remove('chat-open'));
+  dom.backBtn.addEventListener('click', () => {
+    flushPendingPersistence(state.activeChatId);
+    document.body.classList.remove('chat-open');
+    renderChatList();
+  });
   dom.previewBackBtn.addEventListener('click', closeChannelPreview);
 
-  // Экранная клавиатура уменьшает видимую область. Если лента была прижата
-  // к низу, остаёмся на последнем сообщении, а не уезжаем в историю.
-  // Колбэк в rAF идёт после пересчёта высоты приложения в app.js.
-  window.visualViewport?.addEventListener('resize', () => {
-    requestAnimationFrame(() => {
-      if (state.stickToBottom && state.activeChatId) {
-        dom.messages.scrollTop = dom.messages.scrollHeight;
-      }
-    });
-  });
-
-  let messagesScrollFrame = 0;
-  dom.messages.addEventListener('scroll', () => {
-    // Скролл приходит десятками событий в секунду: измерения и перерисовку
-    // делаем не чаще одного раза за кадр.
-    if (messagesScrollFrame) return;
-    messagesScrollFrame = requestAnimationFrame(() => {
-      messagesScrollFrame = 0;
-      const el = dom.messages;
-      const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-      // Пользователь дочитал до конца — снимаем непрочитанное.
-      if (atBottom && !state.stickToBottom && state.activeChatId) {
-        markActiveChatRead();
-        renderChatList();
-      }
-      state.stickToBottom = atBottom;
-    });
-  });
+  initMessagesScroll();
 
   // Подписка на канал / вступление в публичную группу из предпросмотра.
   dom.previewSubscribe.addEventListener('click', async () => {

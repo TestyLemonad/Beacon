@@ -1,10 +1,11 @@
-import * as Chat from '../services/chat.js?v=26.12.02.03';
-import { getChatMeta, sortedChats } from './chat-list.js?v=26.12.02.03';
-import { dom } from './dom.js?v=26.12.02.03';
-import { NOTIFY_MUTE_OPTIONS, applyChatMute, chatMuteInfo, chatMuteLabel } from './notifications.js?v=26.12.02.03';
-import { createIcon } from './profile-view.js?v=26.12.02.03';
-import { state } from './state.js?v=26.12.02.03';
-import { createEl, toast } from './utils.js?v=26.12.02.03';
+import * as Chat from '../services/chat.js?v=26.12.02.04';
+import { getChatMeta, scheduleChatListRender, sortedChats } from './chat-list.js?v=26.12.02.04';
+import { dom } from './dom.js?v=26.12.02.04';
+import { applyExternalUnreadReset, scrollMessagesToBottom } from './messages.js?v=26.12.02.04';
+import { NOTIFY_MUTE_OPTIONS, applyChatMute, chatMuteInfo, chatMuteLabel } from './notifications.js?v=26.12.02.04';
+import { createIcon } from './profile-view.js?v=26.12.02.04';
+import { state } from './state.js?v=26.12.02.04';
+import { createEl, toast } from './utils.js?v=26.12.02.04';
 
 /**
  * Меню чата в списке (ПКМ / долгое нажатие): закрепить, архив, папки
@@ -93,6 +94,48 @@ export function renderChatCtxMenu() {
   });
 
   addAction('folder', 'Переместить в папку', openChatCtxFolders);
+
+  const last = chat?.lastMessage;
+  if (last?.timestamp && last.sender !== state.user?.uid) {
+    const mineRead = Number(state.reads.get(chatId)) || 0;
+    const isUnread = last.timestamp > mineRead;
+    if (isUnread) {
+      addAction('checks', 'Отметить прочитанным', async () => {
+        closeChatCtxMenu();
+        const targetTs = Number(last.timestamp) || 0;
+        try {
+          await Chat.markChatRead(state.user.uid, chatId, targetTs, { throwOnError: true });
+          state.reads.set(chatId, targetTs);
+          if (chatId === state.activeChatId) {
+            state.unreadDivider = null;
+            scrollMessagesToBottom({ smooth: false });
+          }
+          scheduleChatListRender();
+          toast('Чат отмечен прочитанным');
+        } catch (error) {
+          console.error(error);
+          toast('Не удалось отметить чат прочитанным', 'error');
+        }
+      });
+    } else {
+      addAction('check', 'Отметить непрочитанным', async () => {
+        closeChatCtxMenu();
+        const targetTs = Math.max(0, Math.floor(Number(last.timestamp) || 0) - 1);
+        try {
+          await Chat.markChatRead(state.user.uid, chatId, targetTs, { throwOnError: true });
+          state.reads.set(chatId, targetTs);
+          if (chatId === state.activeChatId) {
+            applyExternalUnreadReset(chatId, targetTs);
+          }
+          scheduleChatListRender();
+          toast('Чат отмечен непрочитанным');
+        } catch (error) {
+          console.error(error);
+          toast('Не удалось отметить чат непрочитанным', 'error');
+        }
+      });
+    }
+  }
 
   const mute = chatMuteInfo(meta);
   addAction(

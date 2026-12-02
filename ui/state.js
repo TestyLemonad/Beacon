@@ -1,4 +1,4 @@
-import * as Invites from '../services/invites.js?v=26.12.02.03';
+import * as Invites from '../services/invites.js?v=26.12.02.04';
 
 /**
  * Общее состояние приложения
@@ -17,11 +17,14 @@ export const state = {
   myChatIds: new Set(),     // id чатов из /user_chats/$uid (подписки)
   activeChatId: null,       // id открытого чата
   messages: [],             // сообщения активного чата (отсортированы)
+  messagesLoaded: false,    // первый снимок сообщений открытого чата уже получен
   messageNodes: new Map(),  // ключ узла ленты -> { el, sig }: переиспользование DOM
   messageNodesChatId: null, // чат, для которого построены узлы ленты
   stickToBottom: true,      // держать ли скролл внизу
   unreadDivider: null,      // { chatId, ts } — граница «новых сообщений» при входе в чат
   dividerScrollPending: false, // прокрутить к разделителю после первой отрисовки
+  readsLoaded: false,       // /user_reads/$uid уже прочитан
+  chatMetaLoaded: false,    // /user_chat_meta/$uid уже прочитан
   channelPreview: null,     // { chatId, chat } — предпросмотр канала из поиска
   search: { query: '', loading: false, users: [], groups: [], channels: [], localChats: [], messages: [] },
   searchFilters: { chatId: '', author: '', period: 'all' }, // фильтры поиска по сообщениям

@@ -85,6 +85,8 @@ export const dom = {
   callAudioBtn: $('call-audio-btn'),
   callVideoBtn: $('call-video-btn'),
   messages: $('messages'),
+  scrollBottomBtn: $('scroll-bottom-btn'),
+  scrollBottomBadge: $('scroll-bottom-badge'),
   channelLocked: $('channel-locked'),
   messageForm: $('message-form'),
   messageInput: $('message-input'),

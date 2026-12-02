@@ -1,10 +1,10 @@
-import * as Chat from '../services/chat.js?v=26.12.02.03';
-import * as Emoji from '../emoji.js?v=26.12.02.03';
-import { dom } from './dom.js?v=26.12.02.03';
-import { buildMessageText, flashMessage } from './messages.js?v=26.12.02.03';
-import { adminRightsOn, applyProfileAvatar, applyUserStatus, createIcon, getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.03';
-import { state } from './state.js?v=26.12.02.03';
-import { createEl, formatListTime, plural, pluralViews, toast } from './utils.js?v=26.12.02.03';
+import * as Chat from '../services/chat.js?v=26.12.02.04';
+import * as Emoji from '../emoji.js?v=26.12.02.04';
+import { dom } from './dom.js?v=26.12.02.04';
+import { buildMessageText, flashMessage, scrollMessagesToBottom } from './messages.js?v=26.12.02.04';
+import { adminRightsOn, applyProfileAvatar, applyUserStatus, createIcon, getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.04';
+import { state } from './state.js?v=26.12.02.04';
+import { createEl, formatListTime, plural, pluralViews, toast } from './utils.js?v=26.12.02.04';
 
 /**
  * Опросы, комментарии к постам и статистика канала
@@ -85,7 +85,7 @@ async function handlePollSubmit(event) {
       multiple: dom.pollMultiple.checked,
     });
     closePollModal();
-    state.stickToBottom = true;
+    scrollMessagesToBottom({ smooth: false });
     toast('Опрос создан', 'success');
   } catch (error) {
     console.error(error);
