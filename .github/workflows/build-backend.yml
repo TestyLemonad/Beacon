@@ -63,6 +63,13 @@ jobs:
           readelf -h deploy-artifact/tuna | grep -E 'Machine:.*(X86-64|Advanced Micro Devices)'
           tuna_version=$(deploy-artifact/tuna version 2>&1)
           printf '%s\n' "$tuna_version"
+          tuna_http_help="$workdir/tuna-http-help.txt"
+          deploy-artifact/tuna http --help > "$tuna_http_help" 2>&1 || true
+          if ! grep -q -- '--cors' "$tuna_http_help"; then
+            echo 'Downloaded Tuna CLI does not advertise the required --cors flag.' >&2
+            cat "$tuna_http_help" >&2
+            exit 1
+          fi
           chmod +x deploy-artifact/beacon-api
           printf 'Rust build commit: %s\nTuna version: %s\nTuna source: %s\n' \
             "$GITHUB_SHA" "$(tr '\n' ' ' <<< "$tuna_version" | sed 's/[[:space:]]*$//')" \

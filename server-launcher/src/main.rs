@@ -114,6 +114,7 @@ fn main() -> io::Result<()> {
         .arg(&api_port)
         .arg(&subdomain_flag)
         .arg("--inspect=false")
+        .arg("--cors")
         .env("TUNA_API_KEY", tuna_api_key)
         .env("TUNA_SUBDOMAIN", &subdomain)
         .env("TUNA_TUI", "0")

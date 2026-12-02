@@ -4,9 +4,11 @@
 
 Статика остаётся без сборщика. `services/chat.js` после успешной записи обычного сообщения/опроса вызывает `services/push.js`, не задерживая отправку. Существующие настройки уведомлений включают FCM. `firebase-messaging-sw.js` обслуживает фоновые data-only сообщения; в foreground остаются RTDB-уведомления UI.
 
-API получает **`{ "chatId": "…", "messageId": "…" }`**, а не произвольные title/body/recipientUids/url. Сам проверяет ID token, бан/удаление отправителя, участие в чате, авторство и возраст сообщения (до 5 минут); адресатов и текст читает из RTDB. Поэтому чужой ID token нельзя использовать для произвольной рассылки или фишинговых ссылок. Клик ведёт только на текущий origin и проверенный ID чата. Приватность превью, типы чатов, mute, блокировка отправителя проверяются сервером.
+API `/api/notify` получает **`{ "chatId": "…", "messageId": "…", "token": "…" }`**, а не произвольные title/body/recipientUids/url. Сам проверяет Firebase ID token, бан/удаление отправителя, участие в чате, авторство и возраст сообщения (до 5 минут); адресатов и текст читает из RTDB. Поэтому чужой ID token нельзя использовать для произвольной рассылки или фишинговых ссылок. Клик ведёт только на текущий origin и проверенный ID чата. Приватность превью, типы чатов, mute, блокировка отправителя проверяются сервером.
 
-Токены: **`/fcmTokens/{uid}/{sha256(token)}`**, не `/users/{uid}`: существующее разрешение чтения `/users` наследуется и не может быть запрещено вложенным правилом. В отдельной ветке только владелец читает/пишет токены; сервисный аккаунт получает административный доступ через IAM. Токены, ключи и Authorization не логируются.
+Для обхода перехватываемых Tuna preflight-запросов браузер использует CORS-safelisted requests: `GET /api/media-policy?token=…` и `POST` с JSON-телом, но `Content-Type: text/plain;charset=UTF-8`, для presign и notify. Rust разбирает тело как JSON независимо от Content-Type; старые клиенты с `Authorization: Bearer …` остаются поддержаны. Для media-policy ID token находится в query string: не включайте полные URL в access-логи и не сохраняйте эти URL в отчётах. В Tuna отключён inspector (`--inspect=false`); сами API и туннель не должны логировать токены.
+
+Токены: **`/fcmTokens/{uid}/{sha256(token)}`**, не `/users/{uid}`: существующее разрешение чтения `/users` наследуется и не может быть запрещено вложенным правилом. В отдельной ветке только владелец читает/пишет токены; сервисный аккаунт получает административный доступ через IAM.
 
 ## 1. Firebase
 
@@ -27,17 +29,17 @@ API получает **`{ "chatId": "…", "messageId": "…" }`**, а не пр
 3. Откройте [API keys](https://my.tuna.am/api_keys?lang=en) и создайте отдельный ключ для SatxCloud. Выберите шаблон **For tunnels** или включите разрешение **Run tunnels** (`tunnels:connect`). Скопируйте ключ вида `tak_…` в секретное хранилище SatxCloud; не добавляйте его в Git.
 4. Важно: актуальный Tuna CLI использует **`TUNA_API_KEY`**. Старые `tt_…` токены, `TUNA_TOKEN`, `--token` и `tuna config save-token` ещё поддерживаются, но уже помечены устаревшими. Для серверной установки ниже используется текущий API key через окружение — он не попадает в аргументы процесса и историю shell.
 
-Синтаксис постоянного адреса проверен по [официальной документации HTTP-туннеля](https://tuna.am/en/docs/tunnels/http/): `tuna http 28561 --subdomain="$TUNA_SUBDOMAIN"`. Бесплатный адрес уже привязан к аккаунту; платная подписка для этого одного постоянного адреса не нужна.
+Синтаксис постоянного адреса проверен по [официальной документации HTTP-туннеля](https://tuna.am/en/docs/tunnels/http/): `tuna http 28561 --subdomain="$TUNA_SUBDOMAIN" --cors`. Бесплатный адрес уже привязан к аккаунту; платная подписка для этого одного постоянного адреса не нужна.
 
 ## 3. Запуск Rust API через Tuna
 
 YAML-конфиг и JSON credentials туннеля больше не нужны. SatxCloud запускает исходный микро-лаунчер командой, которая уже настроена на сервере, `cargo run --release`; это лёгкий crate без внешних зависимостей. Он читает `.env`, запускает готовые `beacon-api` и Tuna-клиент, API слушает `127.0.0.1:PORT`, затем лаунчер выполняет эквивалент:
 
 ```sh
-tuna http 28561 --subdomain="$TUNA_SUBDOMAIN" --inspect=false
+tuna http 28561 --subdomain="$TUNA_SUBDOMAIN" --inspect=false --cors
 ```
 
-`TUNA_API_KEY` передаётся клиенту только как переменная окружения. Фронтенд добавляет `tuna-skip-browser-warning: true` к API-запросам, чтобы бесплатный Tuna не возвращал браузерную страницу-предупреждение вместо ответа API. Rust CORS разрешает этот заголовок и всегда включает оба production-origin; `ALLOWED_ORIGINS` добавляет необязательные адреса вроде localhost. `--inspect=false` отключает инспектор Tuna, который хранит историю запросов в RAM (до 256 МБ), а `TUNA_TUI=0` оставляет обычный режим логов. Не добавляйте `--cors`: CORS и preflight-запросы должны обрабатываться Rust API с точным allowlist, а не wildcard-ответом туннеля.
+`TUNA_API_KEY` передаётся клиенту только как переменная окружения. Текущий документированный Tuna CLI поддерживает `--cors`; лаунчер включает его для совместимости и обработки возможных legacy preflight-запросов. Основные frontend-запросы используют safelisted-заголовки и не отправляют `OPTIONS`. Rust `CorsLayer` сохраняет точный allowlist `ALLOWED_ORIGINS` плюс оба production-origin и разрешает `Authorization`, `Content-Type` и `tuna-skip-browser-warning` для старых клиентов. `--inspect=false` отключает инспектор Tuna, который хранит историю запросов в RAM (до 256 МБ), а `TUNA_TUI=0` оставляет обычный режим логов.
 
 ## 4. Сборка и артефакт GitHub Actions
 
@@ -75,31 +77,17 @@ TUNA_SUBDOMAIN=имя-из-раздела-Domains
 
 Публичный адрес API задаётся один раз в `push-config.js`; сейчас там указан адрес Tuna `https://noble-salmon-9304.a.tuna.free`. Если адрес изменится, замените только `apiBaseUrl` на полный URL из кабинета Tuna, без завершающего `/`. Функция `apiUrl()` дополнительно нормализует слеши, поэтому запросы всегда идут на `/api/...`, а не на `//api/...`.
 
-`services/push.js` и `services/media.js` используют `apiUrl()` из этого конфига, поэтому отдельные URL менять не требуется. После изменения опубликуйте новую статику. CORS origin остаётся доменом сайта (`beacon.testylemonad.ru` или `testylemonad.ru`), а не доменом Tuna: браузер отправляет Origin сайта, даже если API находится на домене Tuna.
+`services/push.js` и `services/media.js` используют `apiUrl()` из этого конфига, поэтому отдельные URL менять не требуется. Сначала замените `beacon-api` и исходники лаунчера, перезапустите SatxCloud, затем публикуйте новую статику: новая версия API принимает JSON из `text/plain` и токены из query/body; старый API вернёт ошибку на такие запросы. CORS origin остаётся доменом сайта (`beacon.testylemonad.ru` или `testylemonad.ru`), а не доменом Tuna: браузер отправляет Origin сайта, даже если API находится на домене Tuna.
 
 ## 6. Проверка по шагам (на временных аккаунтах/чатах)
 
 1. В консоли SatxCloud проверьте `Beacon API listening on 127.0.0.1:28561` и старт Tuna без ошибок авторизации/поддомена.
 2. На сервере проверьте `curl -i http://127.0.0.1:28561/health`. Снаружи проверьте `curl -i "https://<API-host из push-config.js>/health"`. Ожидается 200 и `{"status":"ok"}`.
-3. Проверьте CORS/preflight (в URL подставьте текущий API host из `push-config.js`):
-   ```sh
-   curl -i -X OPTIONS "https://<API-host>/api/presign-upload" \
-     -H 'Origin: https://beacon.testylemonad.ru' \
-     -H 'Access-Control-Request-Method: POST' \
-     -H 'Access-Control-Request-Headers: authorization,content-type,tuna-skip-browser-warning'
-   ```
-   В ответе должны быть `Access-Control-Allow-Origin: https://beacon.testylemonad.ru`, разрешённый метод `POST` и все три запрошенных заголовка. Повторите с `https://testylemonad.ru`; неизвестный Origin не должен получать разрешающий заголовок. Отдельно проверьте preflight для GET политики и реальный GET-ответ:
-   ```sh
-   curl -i -X OPTIONS "https://<API-host>/api/media-policy" \
-     -H 'Origin: https://beacon.testylemonad.ru' \
-     -H 'Access-Control-Request-Method: GET' \
-     -H 'Access-Control-Request-Headers: tuna-skip-browser-warning'
-   curl -i "https://<API-host>/api/media-policy" \
-     -H 'Origin: https://beacon.testylemonad.ru' \
-     -H 'tuna-skip-browser-warning: true'
-   ```
-   GET preflight должен разрешить заголовок `tuna-skip-browser-warning`; реальный GET — вернуть `Access-Control-Allow-Origin`. `OPTIONS` обрабатывает Rust API, поскольку флаг Tuna `--cors` не включён.
-4. POST `{ "chatId": "test", "messageId": "test" }` без Authorization должен дать 401. Поддельный, просроченный JWT или другой `aud`/`iss` — тоже 401; корректный JWT, но чужое сообщение/чат — 403. Не копируйте реальные ID tokens в отчёты.
+3. В DevTools → Network проверьте запросы со страницы сайта (браузер должен отправлять только simple requests):
+   - `/api/media-policy` — прямой `GET` без `OPTIONS`; `token` находится в query string, а ответ содержит `Access-Control-Allow-Origin` со значением origin сайта.
+   - `/api/presign-upload` и `/api/notify` — прямой `POST` без `OPTIONS`; `Content-Type: text/plain;charset=UTF-8`, нет `Authorization` и `tuna-skip-browser-warning`, Firebase ID token находится в JSON-теле. Вкладка Response также должна показывать точный `Access-Control-Allow-Origin`.
+   Повторите с обоими сайтами: `https://beacon.testylemonad.ru` и `https://testylemonad.ru`. Для неизвестного Origin сервер не должен возвращать разрешающий `Access-Control-Allow-Origin`. Не копируйте токен из query string или тела в отчёты и скриншоты.
+4. POST `/api/notify` с `Content-Type: text/plain;charset=UTF-8` и телом `{ "chatId": "test", "messageId": "test" }` без Authorization и без `token` должен дать 401. Поддельный, просроченный JWT или другой `aud`/`iss` из заголовка либо JSON-поля `token` — тоже 401; корректный JWT, но чужое сообщение/чат — 403. Не копируйте реальные ID tokens в отчёты.
 5. Два тестовых аккаунта A/B в двух профилях браузера. B → Настройки → Уведомления → Включить/Разрешить. В DevTools проверьте активный worker и отсутствие ошибок Firebase. В RTDB у B появляется `/fcmTokens/B/<hash>`.
 6. Через Rules Playground / Emulator проверьте: B читает/пишет свои токены; A не может читать/писать B; неавторизованный пользователь тоже. Чтение всего `/fcmTokens` запрещено. Старое публичное `/users` не содержит токенов. JSON-парсинг файла сам по себе не проверяет семантику правил.
 7. B открывает и фокусирует тестовый чат, A отправляет сообщение: push на это устройство не показывается. B сворачивает/закрывает вкладку, A отправляет другое сообщение: приходит push; клик открывает тот же чат. Если вкладка была аварийно закрыта сразу после heartbeat, дождитесь 90 секунд. На iOS Web Push требует поддерживаемую версию и установленный Home Screen web app; обычной вкладки недостаточно. Поддержка iOS/PWA отдельно не добавлялась.
