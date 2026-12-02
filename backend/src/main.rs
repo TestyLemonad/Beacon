@@ -18,6 +18,10 @@ type Error = (StatusCode, &'static str);
 type Result<T> = std::result::Result<T, Error>;
 fn upstream(_: impl std::fmt::Display) -> Error { (StatusCode::BAD_GATEWAY, "Firebase request failed") }
 fn forbidden() -> Error { (StatusCode::FORBIDDEN, "Forbidden") }
+fn invalid_firebase_token(reason: impl std::fmt::Display) -> Error {
+    eprintln!("Firebase ID token validation failed: {reason}");
+    (StatusCode::UNAUTHORIZED, "Invalid Firebase ID token")
+}
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() }
 fn valid_id(s: &str) -> bool { !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') }
 
@@ -30,7 +34,10 @@ fn request_token<'a>(headers: &'a HeaderMap, fallback: Option<&'a str>) -> Optio
 }
 
 fn parse_json_body<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
-    serde_json::from_slice(body).map_err(|_| (StatusCode::BAD_REQUEST, "Invalid JSON"))
+    serde_json::from_slice(body).map_err(|error| {
+        eprintln!("Invalid JSON API request body: {error}");
+        (StatusCode::BAD_REQUEST, "Invalid JSON")
+    })
 }
 
 fn build_allowed_origins(
@@ -53,6 +60,17 @@ fn build_allowed_origins(
         }
     }
     Ok(origins)
+}
+
+fn cors_layer(origins: Vec<HeaderValue>) -> CorsLayer {
+    CorsLayer::new()
+        .allow_origin(origins)
+        .allow_methods([Method::GET, Method::POST])
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            header::HeaderName::from_static("tuna-skip-browser-warning"),
+        ])
 }
 
 /// Converts Unix timestamp (seconds) to UTC (year, month 1..=12) using Howard Hinnant's civil-from-days algorithm.
@@ -208,27 +226,88 @@ impl App {
         Ok(token)
     }
     async fn uid(&self, headers: &HeaderMap, fallback_token: Option<&str>) -> Result<String> {
-        let unauthorized = || (StatusCode::UNAUTHORIZED, "Invalid Firebase ID token");
-        let token = request_token(headers, fallback_token).ok_or_else(unauthorized)?;
-        let h = decode_header(token).map_err(|_| unauthorized())?;
-        if h.alg != Algorithm::RS256 { return Err(unauthorized()); }
-        let kid = h.kid.ok_or_else(unauthorized)?;
+        let Some(token) = request_token(headers, fallback_token)
+            .filter(|token| !token.trim().is_empty())
+        else {
+            return Err(invalid_firebase_token("token is missing or empty"));
+        };
+        let h = decode_header(token).map_err(|error| {
+            invalid_firebase_token(format!("malformed JWT header: {error}"))
+        })?;
+        if h.alg != Algorithm::RS256 {
+            return Err(invalid_firebase_token(format!(
+                "unsupported signing algorithm {:?}",
+                h.alg
+            )));
+        }
+        let Some(kid) = h.kid else {
+            return Err(invalid_firebase_token("JWT header has no key id (kid)"));
+        };
         let mut cache = self.keys.lock().await;
         if cache.as_ref().is_none_or(|(_, until)| *until <= Instant::now()) {
-            let r = self.http.get("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com").send().await.map_err(upstream)?.error_for_status().map_err(upstream)?;
-            let ttl = r.headers().get(header::CACHE_CONTROL).and_then(|v| v.to_str().ok()).and_then(|s| s.split(',').find_map(|p| p.trim().strip_prefix("max-age=")?.parse::<u64>().ok())).unwrap_or(300).clamp(30, 3600);
-            *cache = Some((r.json().await.map_err(upstream)?, Instant::now() + Duration::from_secs(ttl)));
+            let response = self
+                .http
+                .get("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com")
+                .send()
+                .await
+                .map_err(|error| {
+                    eprintln!("Firebase JWK request failed during token validation: {error}");
+                    upstream(error)
+                })?
+                .error_for_status()
+                .map_err(|error| {
+                    eprintln!("Firebase JWK request returned an error: {error}");
+                    upstream(error)
+                })?;
+            let ttl = response
+                .headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| {
+                    value.split(',').find_map(|part| {
+                        part.trim()
+                            .strip_prefix("max-age=")?
+                            .parse::<u64>()
+                            .ok()
+                    })
+                })
+                .unwrap_or(300)
+                .clamp(30, 3600);
+            let jwks: JwkSet = response.json().await.map_err(|error| {
+                eprintln!("Failed to parse Firebase JWK set: {error}");
+                upstream(error)
+            })?;
+            *cache = Some((jwks, Instant::now() + Duration::from_secs(ttl)));
         }
-        let jwk = cache.as_ref().unwrap().0.find(&kid).ok_or_else(unauthorized)?;
-        let key = DecodingKey::from_jwk(jwk).map_err(|_| unauthorized())?;
+        let jwk = cache
+            .as_ref()
+            .unwrap()
+            .0
+            .find(&kid)
+            .ok_or_else(|| invalid_firebase_token("no Firebase public key matches the token kid"))?;
+        let key = DecodingKey::from_jwk(jwk).map_err(|error| {
+            invalid_firebase_token(format!("invalid Firebase public key: {error}"))
+        })?;
         let mut validation = Validation::new(Algorithm::RS256);
         validation.set_audience(&[&self.project]);
         validation.set_issuer(&[format!("https://securetoken.google.com/{}", self.project)]);
         validation.set_required_spec_claims(&["exp", "iat", "aud", "iss", "sub"]);
         validation.leeway = 0;
-        let c = decode::<Value>(token, &key, &validation).map_err(|_| unauthorized())?.claims;
-        let uid = c["sub"].as_str().filter(|s| valid_id(s)).ok_or_else(unauthorized)?;
-        if c["iat"].as_u64().is_none_or(|t| t > now()) { return Err(unauthorized()); }
+        let claims = decode::<Value>(token, &key, &validation)
+            .map_err(|error| {
+                invalid_firebase_token(format!("signature or claims validation failed: {error}"))
+            })?
+            .claims;
+        let uid = claims["sub"]
+            .as_str()
+            .filter(|uid| valid_id(uid))
+            .ok_or_else(|| invalid_firebase_token("missing or invalid sub claim"))?;
+        let Some(issued_at) = claims["iat"].as_u64() else {
+            return Err(invalid_firebase_token("missing or invalid iat claim"));
+        };
+        if issued_at > now() {
+            return Err(invalid_firebase_token("iat claim is in the future"));
+        }
         Ok(uid.to_owned())
     }
     async fn read(&self, path: &str, token: &str) -> Result<Value> {
@@ -469,23 +548,16 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         presign_rate: Mutex::new(HashMap::new()),
         slots: Semaphore::new(2),
     });
+    // Apply CORS last so it wraps the complete stateful router, including
+    // extractor rejections, handler errors, and the fallback response.
     let router = Router::new()
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
         .route("/api/media-policy", get(get_media_policy))
         .route("/api/notify", post(notify))
         .route("/api/presign-upload", post(presign_upload))
         .layer(DefaultBodyLimit::max(4096))
-        .layer(
-            CorsLayer::new()
-                .allow_origin(origins)
-                .allow_methods([Method::GET, Method::POST])
-                .allow_headers([
-                    header::AUTHORIZATION,
-                    header::CONTENT_TYPE,
-                    header::HeaderName::from_static("tuna-skip-browser-warning"),
-                ]),
-        )
-        .with_state(s);
+        .with_state(s)
+        .layer(cors_layer(origins));
     let address = format!("{}:{}", env::var("HOST").unwrap_or("127.0.0.1".into()), env::var("PORT").unwrap_or("28561".into()));
     let listener = tokio::net::TcpListener::bind(&address).await?;
     println!("Beacon API listening on {address}");
@@ -496,6 +568,38 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn cors_wraps_error_responses() {
+        let allowed_origin = "https://beacon.testylemonad.ru";
+        for status in [
+            StatusCode::BAD_REQUEST,
+            StatusCode::UNAUTHORIZED,
+            StatusCode::FORBIDDEN,
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ] {
+            let app = Router::new()
+                .route("/error", get(move || async move { (status, "expected error") }))
+                .layer(cors_layer(build_allowed_origins(None).unwrap()));
+            let request = axum::http::Request::builder()
+                .uri("/error")
+                .header(header::ORIGIN, allowed_origin)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let response = app.oneshot(request).await.unwrap();
+            assert_eq!(response.status(), status);
+            assert_eq!(
+                response
+                    .headers()
+                    .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                    .and_then(|value| value.to_str().ok()),
+                Some(allowed_origin),
+                "missing CORS header on HTTP {status}"
+            );
+        }
+    }
+
     #[test] fn cors_defaults_allow_both_beacon_origins() {
         let origins = build_allowed_origins(None).unwrap();
         assert!(origins.contains(&HeaderValue::from_static("https://beacon.testylemonad.ru")));

@@ -1,6 +1,6 @@
-import { auth } from '../firebase-config.js?v=26.12.02.01';
-import { apiUrl } from '../push-config.js?v=26.12.02.01';
-import { storageBaseUrls, MAX_ATTACHMENT_SIZE } from '../media-config.js?v=26.12.02.01';
+import { auth } from '../firebase-config.js?v=26.12.02.02';
+import { apiUrl } from '../push-config.js?v=26.12.02.02';
+import { storageBaseUrls, MAX_ATTACHMENT_SIZE } from '../media-config.js?v=26.12.02.02';
 
 let cachedPolicy = null;
 let cachedPolicyAt = 0;
@@ -13,9 +13,13 @@ export async function fetchMediaPolicy() {
     return cachedPolicy;
   }
   try {
-    const token = await auth.currentUser?.getIdToken();
-    const policyUrl = new URL(apiUrl('/api/media-policy'));
-    if (token) policyUrl.searchParams.set('token', token);
+    const user = auth.currentUser;
+    if (!user) throw new Error('Необходима авторизация для загрузки медиа');
+    const token = await user.getIdToken();
+    if (typeof token !== 'string' || !token.trim()) {
+      throw new Error('Firebase не вернул ID token');
+    }
+    const policyUrl = `${apiUrl('/api/media-policy')}?token=${encodeURIComponent(token)}`;
     const resp = await fetch(policyUrl, {
       cache: 'no-store',
       signal: AbortSignal.timeout(5000),
@@ -144,6 +148,9 @@ export async function uploadAttachment(chatId, file, { compress = true, onProgre
 
   const contentType = prepared.type || 'application/octet-stream';
   const idToken = await user.getIdToken();
+  if (typeof idToken !== 'string' || !idToken.trim()) {
+    throw new Error('Firebase не вернул ID token');
+  }
 
   const presignResp = await fetch(apiUrl('/api/presign-upload'), {
     method: 'POST',

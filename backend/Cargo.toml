@@ -15,6 +15,9 @@ tower-http = { version = "0.6", features = ["cors"] }
 rust-s3 = { version = "0.35", default-features = false, features = ["tokio-rustls-tls"] }
 uuid = { version = "1", features = ["v4"] }
 
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
 [profile.release]
 strip = true
 lto = true
