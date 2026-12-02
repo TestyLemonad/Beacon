@@ -1,11 +1,11 @@
-import * as Chat from '../services/chat.js?v=26.12.02.02';
-import { buildChatListItem, sortedChats, visibleChats } from './chat-list.js?v=26.12.02.02';
-import { openChannelPreview, openChannelReadOnly, selectChat } from './chat-view.js?v=26.12.02.02';
-import { dom } from './dom.js?v=26.12.02.02';
-import { flashMessage } from './messages.js?v=26.12.02.02';
-import { CHAT_TYPE_ICONS, applyChatAvatar, applyProfileAvatar, buildNameWithStatus, buildUserNameWithStatus, chatStatusFor, getChatTitle, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.02';
-import { deepLink, state } from './state.js?v=26.12.02.02';
-import { createEl, formatListTime, plural, toast } from './utils.js?v=26.12.02.02';
+import * as Chat from '../services/chat.js?v=26.12.02.03';
+import { buildChatListItem, sortedChats, visibleChats } from './chat-list.js?v=26.12.02.03';
+import { openChannelPreview, openChannelReadOnly, selectChat } from './chat-view.js?v=26.12.02.03';
+import { dom } from './dom.js?v=26.12.02.03';
+import { flashMessage } from './messages.js?v=26.12.02.03';
+import { CHAT_TYPE_ICONS, applyChatAvatar, applyProfileAvatar, buildNameWithStatus, buildUserNameWithStatus, chatStatusFor, getChatTitle, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.03';
+import { deepLink, state } from './state.js?v=26.12.02.03';
+import { createEl, formatListTime, plural, toast } from './utils.js?v=26.12.02.03';
 
 /**
  * Поиск: пользователи по @юзернейму, каналы, свои чаты и сообщения

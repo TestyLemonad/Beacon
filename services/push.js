@@ -1,7 +1,7 @@
-import { app, auth, db } from '../firebase-config.js?v=26.12.02.02';
+import { app, auth, db } from '../firebase-config.js?v=26.12.02.03';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js';
 import { ref, set, remove, update } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { vapidKey, apiUrl } from '../push-config.js?v=26.12.02.02';
+import { vapidKey, apiUrl } from '../push-config.js?v=26.12.02.03';
 
 let sdkPromise;
 let registration;
@@ -95,10 +95,17 @@ export async function updatePushFocus(chatId) {
 export async function notifyMessage(chatId, messageId) {
   const user = auth.currentUser;
   if (!user) return;
+  const idToken = await user.getIdToken();
+  if (typeof idToken !== 'string' || !idToken.trim()) {
+    throw new Error('Firebase не вернул ID token');
+  }
   const response = await fetch(apiUrl('/api/notify'), {
     method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-    body: JSON.stringify({ chatId, messageId, token: await user.getIdToken() }),
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ chatId, messageId }),
     signal: AbortSignal.timeout(30000),
   });
   if (!response.ok) throw new Error(`Push API: HTTP ${response.status}`);

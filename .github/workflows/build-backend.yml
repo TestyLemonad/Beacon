@@ -32,7 +32,7 @@ jobs:
           set -euo pipefail
           file backend/target/x86_64-unknown-linux-musl/release/beacon-api
           ! readelf -l backend/target/x86_64-unknown-linux-musl/release/beacon-api | grep INTERP
-      - name: Package API and official Tuna client
+      - name: Package API and official CloudPub CLI
         shell: bash
         run: |
           set -euo pipefail
@@ -41,40 +41,59 @@ jobs:
 
           workdir=$(mktemp -d)
           trap 'rm -rf "$workdir"' EXIT
-          archive="$workdir/tuna_linux_amd64.tar.gz"
-          signature="$workdir/tuna_linux_amd64.tar.gz.sig"
-          gpg_home="$workdir/gnupg"
-          mkdir -m 700 "$gpg_home"
+          docs="$workdir/cloudpub-docs.html"
+          archive="$workdir/clo-linux-x86_64.tar.gz"
 
+          # The official quick-start page is the source of truth for the
+          # current stable CLI URL. Fall back to the official open-source
+          # release if the website is temporarily unavailable.
+          cloudpub_url=""
+          if curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' \
+            https://cloudpub.ru/docs/ -o "$docs"; then
+            cloudpub_url=$(grep -oE '(https://cloudpub\.ru)?/download/stable/clo-[A-Za-z0-9._-]+-stable-linux-x86_64\.tar\.gz' "$docs" | head -n 1 || true)
+            if [[ "$cloudpub_url" == /* ]]; then
+              cloudpub_url="https://cloudpub.ru${cloudpub_url}"
+            fi
+          fi
+          if [ -z "$cloudpub_url" ]; then
+            echo 'Could not resolve the stable CLI from cloudpub.ru; using the official GitHub release.' >&2
+            cloudpub_url=$(curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' \
+              https://api.github.com/repos/ermak-dev/cloudpub/releases/latest \
+              | python3 -c 'import json,sys; data=json.load(sys.stdin); print(next(a["browser_download_url"] for a in data["assets"] if a["name"].endswith("-linux-x86_64.tar.gz") and "-stable-" not in a["name"]))')
+          fi
+          if [ -z "$cloudpub_url" ]; then
+            echo 'CloudPub CLI download URL is empty.' >&2
+            exit 1
+          fi
+          printf 'CloudPub CLI source: %s\n' "$cloudpub_url"
           curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' \
-            https://releases.tuna.am/tuna/latest/tuna_linux_amd64.tar.gz -o "$archive"
-          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' \
-            https://releases.tuna.am/tuna/latest/tuna_linux_amd64.tar.gz.sig -o "$signature"
-          curl --fail --location --retry 3 --proto '=https' --proto-redir '=https' \
-            https://releases.tuna.am/tuna.asc -o "$workdir/tuna.asc"
-
-          gpg --batch --homedir "$gpg_home" --import "$workdir/tuna.asc"
-          gpg --batch --homedir "$gpg_home" --verify "$signature" "$archive"
+            "$cloudpub_url" -o "$archive"
           mkdir "$workdir/extract"
           tar -xzf "$archive" -C "$workdir/extract" --no-same-owner
-          install -m 0755 "$workdir/extract/tuna" deploy-artifact/tuna
+          clo_bin=$(find "$workdir/extract" -maxdepth 2 -type f -name clo -print -quit)
+          if [ -z "$clo_bin" ]; then
+            echo 'Downloaded CloudPub archive does not contain clo.' >&2
+            tar -tzf "$archive" >&2
+            exit 1
+          fi
+          install -m 0755 "$clo_bin" deploy-artifact/clo
 
-          file deploy-artifact/tuna
-          readelf -h deploy-artifact/tuna | grep -E 'Machine:.*(X86-64|Advanced Micro Devices)'
-          tuna_version=$(deploy-artifact/tuna version 2>&1)
-          printf '%s\n' "$tuna_version"
-          tuna_http_help="$workdir/tuna-http-help.txt"
-          deploy-artifact/tuna http --help > "$tuna_http_help" 2>&1 || true
-          if ! grep -q -- '--cors' "$tuna_http_help"; then
-            echo 'Downloaded Tuna CLI does not advertise the required --cors flag.' >&2
-            cat "$tuna_http_help" >&2
+          file deploy-artifact/clo
+          readelf -h deploy-artifact/clo | grep -E 'Machine:.*(X86-64|Advanced Micro Devices)'
+          clo_version=$(deploy-artifact/clo --version 2>&1)
+          printf '%s\n' "$clo_version"
+          clo_publish_help="$workdir/clo-publish-help.txt"
+          deploy-artifact/clo publish --help > "$clo_publish_help" 2>&1 || true
+          if ! grep -q -- '--name' "$clo_publish_help"; then
+            echo 'Downloaded CloudPub CLI does not advertise the required --name option.' >&2
+            cat "$clo_publish_help" >&2
             exit 1
           fi
           chmod +x deploy-artifact/beacon-api
-          printf 'Rust build commit: %s\nTuna version: %s\nTuna source: %s\n' \
-            "$GITHUB_SHA" "$(tr '\n' ' ' <<< "$tuna_version" | sed 's/[[:space:]]*$//')" \
-            'https://releases.tuna.am/tuna/latest/tuna_linux_amd64.tar.gz' > deploy-artifact/VERSIONS.txt
-          (cd deploy-artifact && sha256sum beacon-api tuna > SHA256SUMS)
+          cloudpub_version=$(basename "$cloudpub_url" | sed -E 's/^clo-//; s/-stable-linux-x86_64\.tar\.gz$//; s/-linux-x86_64\.tar\.gz$//')
+          printf 'Rust build commit: %s\nCloudPub CLI version: %s\nCloudPub CLI source: %s\n' \
+            "$GITHUB_SHA" "${cloudpub_version:-$clo_version}" "$cloudpub_url" > deploy-artifact/VERSIONS.txt
+          (cd deploy-artifact && sha256sum beacon-api clo > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: beacon-api-linux-amd64

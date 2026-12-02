@@ -1,12 +1,12 @@
-# Web Push: Firebase → Rust → Tuna
+# Web Push: Firebase → Rust → CloudPub
 
 ## Что изменилось
 
 Статика остаётся без сборщика. `services/chat.js` после успешной записи обычного сообщения/опроса вызывает `services/push.js`, не задерживая отправку. Существующие настройки уведомлений включают FCM. `firebase-messaging-sw.js` обслуживает фоновые data-only сообщения; в foreground остаются RTDB-уведомления UI.
 
-API `/api/notify` получает **`{ "chatId": "…", "messageId": "…", "token": "…" }`**, а не произвольные title/body/recipientUids/url. Сам проверяет Firebase ID token, бан/удаление отправителя, участие в чате, авторство и возраст сообщения (до 5 минут); адресатов и текст читает из RTDB. Поэтому чужой ID token нельзя использовать для произвольной рассылки или фишинговых ссылок. Клик ведёт только на текущий origin и проверенный ID чата. Приватность превью, типы чатов, mute, блокировка отправителя проверяются сервером.
+API `/api/notify` получает **`{ "chatId": "…", "messageId": "…" }`**, а не произвольные title/body/recipientUids/url. Firebase ID token передаётся только в заголовке `Authorization: Bearer <idToken>`. API сам проверяет токен, бан/удаление отправителя, участие в чате, авторство и возраст сообщения (до 5 минут); адресатов и текст читает из RTDB. Поэтому чужой ID token нельзя использовать для произвольной рассылки или фишинговых ссылок. Клик ведёт только на текущий origin и проверенный ID чата. Приватность превью, типы чатов, mute, блокировка отправителя проверяются сервером.
 
-Для обхода перехватываемых Tuna preflight-запросов браузер использует CORS-safelisted requests: `GET /api/media-policy?token=…` и `POST` с JSON-телом, но `Content-Type: text/plain;charset=UTF-8`, для presign и notify. Rust разбирает тело как JSON независимо от Content-Type; старые клиенты с `Authorization: Bearer …` остаются поддержаны. Для media-policy ID token находится в query string: не включайте полные URL в access-логи и не сохраняйте эти URL в отчётах. В Tuna отключён inspector (`--inspect=false`); сами API и туннель не должны логировать токены.
+Для CloudPub не нужны обходные приёмы Tuna: фронтенд использует стандартные запросы `GET /api/media-policy` с `Authorization: Bearer`, `POST /api/presign-upload` и `POST /api/notify` с `Content-Type: application/json` и тем же заголовком авторизации. Фактическая прозрачность `OPTIONS` проверяется после публикации (шаг 6). Токены не передаются в query string или теле JSON. Rust `CorsLayer` разрешает `Authorization`, `Content-Type`, методы `GET, POST, OPTIONS` и production/local origins.
 
 Токены: **`/fcmTokens/{uid}/{sha256(token)}`**, не `/users/{uid}`: существующее разрешение чтения `/users` наследуется и не может быть запрещено вложенным правилом. В отдельной ветке только владелец читает/пишет токены; сервисный аккаунт получает административный доступ через IAM.
 
@@ -22,30 +22,31 @@ API `/api/notify` получает **`{ "chatId": "…", "messageId": "…", "to
 8. Другого основного `sw.js` в проекте нет. `services/push.js` регистрирует `/firebase-messaging-sw.js` с корневой областью видимости и передаёт именно эту регистрацию в `getToken({ serviceWorkerRegistration })`. Не регистрируйте второй worker на `/`. Воркер инициализирует Firebase `testy-beacon`, показывает data-only FCM с заголовком, текстом, `/icon.png` и `notification.data.url`. URL берётся из `data.url` либо строится из `chatId`; разрешён только маршрут `/?chat=…` того же origin. При клике он переходит в чат в существующей вкладке и фокусирует её, либо открывает новую. Проверка владельца `uid` сохранена, чтобы после выхода не показывать пуши прежнего аккаунта.
 9. После изменения VAPID выполните `node tools/version.mjs` и выложите статику, включая новые JS-файлы и worker **в корень сайта**. `/firebase-messaging-sw.js` должен возвращать JS, не HTML/404/редирект. Worker обновляется браузером отдельно от версии модулей.
 
-## 2. Tuna: аккаунт, бесплатный постоянный адрес и ключ
+## 2. CloudPub: аккаунт, токен и постоянный домен
 
-1. Зарегистрируйтесь в [личном кабинете Tuna](https://my.tuna.am/). Входящий порт на SatxCloud открывать не нужно: клиент Tuna устанавливает исходящее соединение.
-2. Откройте в кабинете раздел **Domains** и скопируйте выданный бесплатный адрес целиком. Не собирайте hostname по шаблону или суффиксу: используйте точное значение из Tuna. Текущий адрес этого проекта указан в `push-config.js`.
-3. Откройте [API keys](https://my.tuna.am/api_keys?lang=en) и создайте отдельный ключ для SatxCloud. Выберите шаблон **For tunnels** или включите разрешение **Run tunnels** (`tunnels:connect`). Скопируйте ключ вида `tak_…` в секретное хранилище SatxCloud; не добавляйте его в Git.
-4. Важно: актуальный Tuna CLI использует **`TUNA_API_KEY`**. Старые `tt_…` токены, `TUNA_TOKEN`, `--token` и `tuna config save-token` ещё поддерживаются, но уже помечены устаревшими. Для серверной установки ниже используется текущий API key через окружение — он не попадает в аргументы процесса и историю shell.
+1. Зарегистрируйтесь в [личном кабинете CloudPub](https://cloudpub.ru/dashboard). Входящий порт на SatxCloud открывать не нужно: `clo` устанавливает исходящее соединение.
+2. На главной странице личного кабинета скопируйте **API-токен**. Он задаётся лаунчеру через `CLOUDPUB_TOKEN` (допустим также алиас `CLO_TOKEN`); в Git его не добавляйте.
+3. Постоянный бесплатный поддомен `*.cloudpub.ru` создаётся при первой публикации. Он отображается в консоли после строки `Сервис опубликован: … -> https://…cloudpub.ru` и в личном кабинете в разделе публикаций. На бесплатном тарифе доступны HTTP/HTTPS, постоянные поддомены, автоматические SSL-сертификаты и до 250 ГБ трафика; свой домен требует PRO.
+4. Скопируйте полный адрес публикации в `push-config.js` → `apiBaseUrl`. Сейчас там стоит плейсхолдер `https://REPLACE-ME.cloudpub.ru`.
 
-Синтаксис постоянного адреса проверен по [официальной документации HTTP-туннеля](https://tuna.am/en/docs/tunnels/http/): `tuna http 28561 --subdomain="$TUNA_SUBDOMAIN" --cors`. Бесплатный адрес уже привязан к аккаунту; платная подписка для этого одного постоянного адреса не нужна.
+`clo publish http 127.0.0.1:28561 --name beacon-api` связывает публикацию с локальным API. Опция `--name` задаёт имя публикации в кабинете, а не произвольный поддомен. Постоянство адреса обеспечивается сохранением идентичности агента в `cloudpub/client.toml` (`agent_id`, `hwid`, токен) и резервных копий `cloudpub/agent-id` и `cloudpub/agent-hwid`. Не удаляйте этот каталог и не меняйте `CLOUDPUB_CONFIG`/`CLOUDPUB_HWID`, иначе CloudPub может считать запуск новым агентом и выдать другой адрес. Если `client.toml` пересоздаётся, лаунчер восстанавливает `agent_id` и `hwid` из резервных копий до первого подключения.
 
-## 3. Запуск Rust API через Tuna
+## 3. Запуск Rust API через CloudPub
 
-YAML-конфиг и JSON credentials туннеля больше не нужны. SatxCloud запускает исходный микро-лаунчер командой, которая уже настроена на сервере, `cargo run --release`; это лёгкий crate без внешних зависимостей. Он читает `.env`, запускает готовые `beacon-api` и Tuna-клиент, API слушает `127.0.0.1:PORT`, затем лаунчер выполняет эквивалент:
+YAML-конфиг и JSON credentials туннеля не нужны. SatxCloud запускает исходный микро-лаунчер командой, которая уже настроена на сервере, `cargo run --release`; это лёгкий crate без внешних зависимостей. Он читает `.env`, запускает готовые `beacon-api` и официальный `clo`, API слушает `127.0.0.1:PORT`, а туннель выполняет эквивалент:
 
 ```sh
-tuna http 28561 --subdomain="$TUNA_SUBDOMAIN" --inspect=false --cors
+clo --conf ./cloudpub/client.toml --log-level warn \
+  publish http 127.0.0.1:28561 --name beacon-api
 ```
 
-`TUNA_API_KEY` передаётся клиенту только как переменная окружения. Текущий документированный Tuna CLI поддерживает `--cors`; лаунчер включает его для совместимости и обработки возможных legacy preflight-запросов. Основные frontend-запросы используют safelisted-заголовки и не отправляют `OPTIONS`. Rust `CorsLayer` сохраняет точный allowlist `ALLOWED_ORIGINS` плюс оба production-origin и разрешает `Authorization`, `Content-Type` и `tuna-skip-browser-warning` для старых клиентов. `--inspect=false` отключает инспектор Tuna, который хранит историю запросов в RAM (до 256 МБ), а `TUNA_TUI=0` оставляет обычный режим логов.
+Лаунчер сначала создаёт нативный конфиг `clo`, затем записывает в него `CLOUDPUB_TOKEN`, не передавая реальный токен в аргументах процесса. Каталог состояния и кеша находится рядом с конфигом. Для экономии памяти задаются `TOKIO_WORKER_THREADS=2`, `MALLOC_ARENA_MAX=2`, `XDG_CACHE_HOME=./cloudpub/cache`, а уровень логов по умолчанию — `warn`. Rust `CorsLayer` оборачивает весь роутер и разрешает origins сайта и `http://localhost:8000`, методы `GET, POST, OPTIONS`, заголовки `Content-Type, Authorization`.
 
 ## 4. Сборка и артефакт GitHub Actions
 
 1. Push изменений backend, лаунчера или workflow запускает **Build Beacon API**. CI выполняет JavaScript/Rust-проверки и собирает готовый API под `x86_64-unknown-linux-musl`; исходный микро-лаунчер проверяется тестами, но не включается в артефакт.
-2. CI скачивает актуальный `tuna_linux_amd64.tar.gz` из официального канала Tuna (`releases.tuna.am`), проверяет подпись архива официальным GPG-ключом и добавляет исполняемый файл `tuna`. На SatxCloud не скачиваются и не пересобираются API или Tuna; фиксированная команда хостинга собирает только небольшой `server-launcher` из исходников.
-3. Скачайте Actions → успешный запуск → Artifacts → **beacon-api-linux-amd64**. В ZIP лежат `beacon-api`, `tuna`, `VERSIONS.txt` и `SHA256SUMS`. Архив `cargo-lockfiles` содержит lock-файлы, если они понадобятся для сохранения в Git.
+2. CI берёт актуальную ссылку на Linux x86_64 CLI `clo` со [страницы быстрого старта CloudPub](https://cloudpub.ru/docs/), а при её недоступности — из [официального репозитория ermak-dev/cloudpub](https://github.com/ermak-dev/cloudpub/releases/latest). Архив распаковывается, проверяются архитектура, `clo --version` и наличие `publish --name`. На SatxCloud не скачиваются и не пересобираются API или `clo`; фиксированная команда хостинга собирает только небольшой `server-launcher` из исходников.
+3. Скачайте Actions → успешный запуск → Artifacts → **beacon-api-linux-amd64**. В ZIP лежат `beacon-api`, `clo`, `VERSIONS.txt` и `SHA256SUMS`. Архив `cargo-lockfiles` содержит lock-файлы, если они понадобятся для сохранения в Git.
 
 ## 5. Развёртывание на SatxCloud
 
@@ -56,44 +57,46 @@ tuna http 28561 --subdomain="$TUNA_SUBDOMAIN" --inspect=false --cors
   Cargo.toml                 # из server-launcher/Cargo.toml, без зависимостей
   src/main.rs                # из server-launcher/src/main.rs
   beacon-api                 # из Actions, Rust API linux-amd64 musl
-  tuna                       # из того же артефакта, официальный Linux amd64 клиент
+  clo                        # из того же артефакта, официальный Linux amd64 CloudPub CLI
   .env                       # секреты и настройки, права доступа ограничены
   service-account.json       # секрет Firebase
   media-policy.json          # необязательно: политика загрузки медиа
+  cloudpub/                  # создаётся лаунчером, НЕ удалять: client.toml + cache
 ```
 
 В `.env` укажите значения из `server-launcher/.env.example`. Обязательные новые строки:
 
 ```dotenv
-TUNA_API_KEY=tak_ваш_ключ_с_правом_Run_tunnels
-TUNA_SUBDOMAIN=имя-из-раздела-Domains
+CLOUDPUB_TOKEN=токен-из-личного-кабинета-CloudPub
+CLOUDPUB_SERVICE_NAME=beacon-api
+CLOUDPUB_CONFIG=./cloudpub/client.toml
 ```
 
-В `TUNA_SUBDOMAIN` указывается только метка, которую запрашивает Tuna CLI, не полный hostname/zone. Оставьте `HOST=127.0.0.1`, `PORT=28561` и `ALLOWED_ORIGINS=https://beacon.testylemonad.ru,https://testylemonad.ru`; для локальной разработки допустимо добавить `http://localhost:8000`, но на production он не нужен. Остальные Firebase/S3 переменные остаются прежними. Предпочтительно хранить файл с правами `600` или задавать секреты через защищённые переменные панели.
+`CLO_TOKEN` поддерживается как алиас, но достаточно одного `CLOUDPUB_TOKEN`. Не задавайте оба с разными значениями. Оставьте `HOST=127.0.0.1`, `PORT=28561` и `ALLOWED_ORIGINS=https://beacon.testylemonad.ru,https://testylemonad.ru,http://localhost:8000`. Остальные Firebase/S3 переменные остаются прежними. Предпочтительно хранить `.env` с правами `600` или задавать секреты через защищённые переменные панели.
 
-Команду запуска в панели SatxCloud **не меняйте**: оставьте существующую `cargo run --release`. Для этого в `/home/container` должны лежать `Cargo.toml` и `src/main.rs` от `server-launcher`; именно фиксированный Cargo-запуск компилирует лёгкий лаунчер на стандартной библиотеке Rust. API и клиент Tuna уже скомпилированы/скачаны в CI и повторно на сервере не собираются. Лаунчер сам выставляет `755` для `beacon-api` и `tuna`, наследует логи и завершает второй процесс при выходе одного из них. Для контейнера оставьте restart policy.
+Команду запуска в панели SatxCloud **не меняйте**: оставьте существующую `cargo run --release`. Для этого в `/home/container` должны лежать `Cargo.toml` и `src/main.rs` от `server-launcher`; именно фиксированный Cargo-запуск компилирует лёгкий лаунчер на стандартной библиотеке Rust. API и `clo` уже скомпилированы/скачаны в CI и повторно на сервере не собираются. Лаунчер сам выставляет `755` для `beacon-api` и `clo`, наследует логи и завершает второй процесс при выходе одного из них. Для контейнера оставьте restart policy.
 
-После проверки нового адреса удалите с сервера старые `cloudflared`, `config.yml` и `tunnel-credentials.json`. Удалите из панели и `.env` всё, что относится к прежнему туннелю: `CF_TUNNEL_TOKEN`, `TUNNEL_TRANSPORT_PROTOCOL` и другие `CLOUDFLARED_*` переменные, если они были заданы. Старый `TUNA_TOKEN` тоже не оставляйте: используйте `TUNA_API_KEY`.
+После проверки нового адреса удалите с сервера старые `cloudflared`, `config.yml`, `tunnel-credentials.json` и бинарник `tuna`. Удалите из панели и `.env` всё, что относится к прежним туннелям: `CF_TUNNEL_TOKEN`, `TUNNEL_TRANSPORT_PROTOCOL`, `CLOUDFLARED_*`, `TUNA_API_KEY`, `TUNA_TOKEN`, `TUNA_SUBDOMAIN`, `TUNA_INSPECT` и `TUNA_TUI`. Каталог `cloudpub/` удалять нельзя — в нём постоянные `agent_id` и `agent-hwid` публикации.
 
-Публичный адрес API задаётся один раз в `push-config.js`; сейчас там указан адрес Tuna `https://noble-salmon-9304.a.tuna.free`. Если адрес изменится, замените только `apiBaseUrl` на полный URL из кабинета Tuna, без завершающего `/`. Функция `apiUrl()` дополнительно нормализует слеши, поэтому запросы всегда идут на `/api/...`, а не на `//api/...`.
+Публичный адрес API задаётся один раз в `push-config.js` → `apiBaseUrl`; сейчас там плейсхолдер `https://REPLACE-ME.cloudpub.ru`. Замените его на полный постоянный URL из CloudPub, без завершающего `/`. Функция `apiUrl()` дополнительно нормализует слеши, поэтому запросы всегда идут на `/api/...`, а не на `//api/...`.
 
-`services/push.js` и `services/media.js` используют `apiUrl()` из этого конфига, поэтому отдельные URL менять не требуется. Сначала замените `beacon-api` и исходники лаунчера, перезапустите SatxCloud, затем публикуйте новую статику: новая версия API принимает JSON из `text/plain` и токены из query/body; старый API вернёт ошибку на такие запросы. CORS origin остаётся доменом сайта (`beacon.testylemonad.ru` или `testylemonad.ru`), а не доменом Tuna: браузер отправляет Origin сайта, даже если API находится на домене Tuna.
+`services/push.js` и `services/media.js` используют `apiUrl()` из этого конфига, поэтому отдельные URL менять не требуется. Сначала замените `beacon-api`, `clo` и исходники лаунчера, перезапустите SatxCloud, затем публикуйте новую статику: новая версия API принимает только `Authorization: Bearer` и `application/json`; старый API вернёт ошибку на такие запросы. CORS origin остаётся доменом сайта (`beacon.testylemonad.ru`, `testylemonad.ru` или `localhost:8000`), а не доменом CloudPub: браузер отправляет Origin сайта, даже если API находится на `*.cloudpub.ru`.
 
 ## 6. Проверка по шагам (на временных аккаунтах/чатах)
 
-1. В консоли SatxCloud проверьте `Beacon API listening on 127.0.0.1:28561` и старт Tuna без ошибок авторизации/поддомена.
+1. В консоли SatxCloud проверьте `Beacon API listening on 127.0.0.1:28561` и строку CloudPub `Сервис опубликован: http://127.0.0.1:28561 -> https://…cloudpub.ru`. Ошибок авторизации/поддомена быть не должно.
 2. На сервере проверьте `curl -i http://127.0.0.1:28561/health`. Снаружи проверьте `curl -i "https://<API-host из push-config.js>/health"`. Ожидается 200 и `{"status":"ok"}`.
-3. В DevTools → Network проверьте запросы со страницы сайта (браузер должен отправлять только simple requests). Прямое открытие `/api/media-policy` без `?token=...` ожидаемо вернёт 401; навигация из адресной строки не является CORS-проверкой, так как для неё не нужен `Origin` сайта.
-   - `/api/media-policy` — прямой `GET` без `OPTIONS`; `token` находится в query string, а ответ содержит `Access-Control-Allow-Origin` со значением origin сайта.
-   - `/api/presign-upload` и `/api/notify` — прямой `POST` без `OPTIONS`; `Content-Type: text/plain;charset=UTF-8`, нет `Authorization` и `tuna-skip-browser-warning`, Firebase ID token находится в JSON-теле. Вкладка Response также должна показывать точный `Access-Control-Allow-Origin`.
-   Повторите с обоими сайтами: `https://beacon.testylemonad.ru` и `https://testylemonad.ru`. Для неизвестного Origin сервер не должен возвращать разрешающий `Access-Control-Allow-Origin`. Не копируйте токен из query string или тела в отчёты и скриншоты.
-4. POST `/api/notify` с `Content-Type: text/plain;charset=UTF-8` и телом `{ "chatId": "test", "messageId": "test" }` без Authorization и без `token` должен дать 401. Поддельный, просроченный JWT или другой `aud`/`iss` из заголовка либо JSON-поля `token` — тоже 401; корректный JWT, но чужое сообщение/чат — 403. Для 401 консоль API выводит конкретную причину валидации без самого токена. Не копируйте реальные ID tokens в отчёты.
+3. В DevTools → Network проверьте запросы со страницы сайта. Из-за `Authorization` браузер сначала отправляет `OPTIONS` preflight, затем основной запрос; CloudPub должен прозрачно пропускать оба. Прямое открытие `/api/media-policy` без заголовка `Authorization` ожидаемо вернёт 401; навигация из адресной строки не является CORS-проверкой, так как для неё не нужен `Origin` сайта.
+   - `/api/media-policy` — `GET` с `Authorization: Bearer <idToken>`; ответ содержит `Access-Control-Allow-Origin` со значением origin сайта.
+   - `/api/presign-upload` и `/api/notify` — `POST` с `Content-Type: application/json` и `Authorization: Bearer <idToken>`, без токена в query/теле. Вкладка Response также должна показывать точный `Access-Control-Allow-Origin`.
+   Повторите с сайтами `https://beacon.testylemonad.ru`, `https://testylemonad.ru` и локально `http://localhost:8000`. Для неизвестного Origin сервер не должен возвращать разрешающий `Access-Control-Allow-Origin`. Не копируйте токены из заголовков в отчёты и скриншоты.
+4. POST `/api/notify` с `Content-Type: application/json` и телом `{ "chatId": "test", "messageId": "test" }` без `Authorization` должен дать 401. Поддельный, просроченный JWT или другой `aud`/`iss` в заголовке — тоже 401; корректный JWT, но чужое сообщение/чат — 403. Для 401 консоль API выводит конкретную причину валидации без самого токена. Не копируйте реальные ID tokens в отчёты.
 5. Два тестовых аккаунта A/B в двух профилях браузера. B → Настройки → Уведомления → Включить/Разрешить. В DevTools проверьте активный worker и отсутствие ошибок Firebase. В RTDB у B появляется `/fcmTokens/B/<hash>`.
 6. Через Rules Playground / Emulator проверьте: B читает/пишет свои токены; A не может читать/писать B; неавторизованный пользователь тоже. Чтение всего `/fcmTokens` запрещено. Старое публичное `/users` не содержит токенов. JSON-парсинг файла сам по себе не проверяет семантику правил.
 7. B открывает и фокусирует тестовый чат, A отправляет сообщение: push на это устройство не показывается. B сворачивает/закрывает вкладку, A отправляет другое сообщение: приходит push; клик открывает тот же чат. Если вкладка была аварийно закрыта сразу после heartbeat, дождитесь 90 секунд. На iOS Web Push требует поддерживаемую версию и установленный Home Screen web app; обычной вкладки недостаточно. Поддержка iOS/PWA отдельно не добавлялась.
 8. Проверьте выключение общего переключателя, private/group/channel, mute, preview off (только «Новое сообщение»), sound off, блокировку отправителя. При штатном выходе токен этого браузера удаляется; worker перестаёт показывать сообщения прежнего аккаунта. Проверьте смену аккаунта и несколько вкладок.
 9. В Network A найдите `/api/notify`: успешный ответ `{sent,failed}`. HTTP 200 с `failed > 0` — частичная ошибка, не успех всех получателей. Повтор одного messageId → duplicate. Удаление UNREGISTERED проверяйте только с настоящим отозванным токеном тестового устройства (произвольная строка обычно даёт INVALID_ARGUMENT и **не** удаляется).
-10. Измерьте память после прогрева TLS/JWKS/OAuth и серии уведомлений, например `ps -o pid,rss,comm -C beacon-api -C tuna`, а также cgroup/container memory в панели. Отключённый inspector не резервирует собственный буфер истории. Фактический RSS зависит от трафика и окружения; проверьте суммарный лимит 400 МБ на сервере.
+10. Измерьте память после прогрева TLS/JWKS/OAuth и серии уведомлений, например `ps -o pid,rss,comm -C beacon-api -C clo`, а также cgroup/container memory в панели. Фактический RSS зависит от трафика и окружения; проверьте суммарный лимит 400 МБ на сервере. При необходимости временно включите `CLOUDPUB_LOG_LEVEL=info`/`CLOUDPUB_VERBOSE=1`, затем верните `warn`/`0`, чтобы не раздувать логи.
 11. После теста удалите только созданные тестовые чаты, сообщения, профили/токены и связанные индексы. Живые данные не трогать.
 
 ## Ограничения первой версии
@@ -105,7 +108,7 @@ TUNA_SUBDOMAIN=имя-из-раздела-Domains
 - JWKS кешируется по Cache-Control (30–3600 сек); неизвестный kid отклоняется до следующего обновления, чтобы не позволять атакующим форсировать загрузку ключей.
 - Фокус хранится на FCM-токен устройства, а не на вкладку: несколько вкладок могут перезаписывать heartbeat. Максимальный срок устаревания — 90 секунд. Для строгой мультивкладочной координации потребуется отдельная модель сессий.
 - TTL FCM 5 минут. Настройки проверяются при отправке: уже поставленный в FCM push не отзывается последующим mute.
-- Медиа/S3 не менялись. OAuth/JWKS/FCM с настоящими ключами, домен и авторизация Tuna, публикация Rules и фактический RSS требуют ручной проверки на вашей инфраструктуре.
+- Медиа/S3 не менялись. OAuth/JWKS/FCM с настоящими ключами, домен и токен CloudPub, публикация Rules и фактический RSS требуют ручной проверки на вашей инфраструктуре.
 
 ## Локальные проверки без Rust-сборки
 
@@ -115,7 +118,7 @@ node tools/version.mjs --check
 node --input-type=module --check < services/push.js
 ```
 
-Rust unit tests исполняются в CI, не на контейнерном хостинге. Ни сервисный аккаунт, ни API key Tuna не нужны для unit tests.
+Rust unit tests исполняются в CI, не на контейнерном хостинге. Ни сервисный аккаунт, ни токен CloudPub не нужны для unit tests.
 
 ## Обновление ранее установленного воркера
 

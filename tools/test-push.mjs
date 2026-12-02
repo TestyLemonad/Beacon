@@ -99,26 +99,42 @@ assert.ok(pushSource.includes("updateViaCache: 'none'"));
 assert.ok(pushSource.includes('serviceWorkerRegistration: reg'));
 console.log('PASS: worker activation and notification copy regression');
 
-// Tuna API paths must not contain a double slash if the configured base has a trailing slash.
+// CloudPub API paths must not contain a double slash if the configured base has a trailing slash.
 const apiConfigSource = await readFile('push-config.js', 'utf8');
 const apiConfig = await import(`data:text/javascript;base64,${Buffer.from(apiConfigSource).toString('base64')}`);
 assert.equal(apiConfig.apiUrl('/api/media-policy'), `${apiConfig.apiBaseUrl}/api/media-policy`);
 assert.equal(apiConfig.apiUrl('///api/presign-upload'), `${apiConfig.apiBaseUrl}/api/presign-upload`);
 assert.ok(!apiConfig.apiUrl('/api/notify').includes('//api/'));
-console.log('PASS: Tuna API URL normalization prevents //api paths');
+assert.ok(!apiConfig.apiBaseUrl.includes('tuna.free'));
+assert.ok(!apiConfig.apiBaseUrl.includes('noble-salmon-9304'));
+console.log('PASS: CloudPub API URL normalization prevents //api paths');
 
-// Every frontend Tuna API request uses only CORS-safelisted methods/headers.
+// Frontend API calls use standard CORS requests: Bearer auth and JSON.
 const mediaSource = await readFile('services/media.js', 'utf8');
 assert.ok(mediaSource.includes('const token = await user.getIdToken()'));
-assert.ok(mediaSource.includes('encodeURIComponent(token)'));
 assert.ok(mediaSource.includes("if (typeof token !== 'string' || !token.trim())"));
 assert.ok(mediaSource.includes("if (typeof idToken !== 'string' || !idToken.trim())"));
-assert.ok(mediaSource.includes('token: idToken'));
-assert.ok(mediaSource.includes("'Content-Type': 'text/plain;charset=UTF-8'"));
-assert.ok(!mediaSource.includes('Authorization:'));
+assert.ok(mediaSource.includes('Authorization: `Bearer ${token}`'));
+assert.ok(mediaSource.includes('Authorization: `Bearer ${idToken}`'));
+assert.ok(mediaSource.includes("'Content-Type': 'application/json'"));
+assert.ok(!mediaSource.includes('encodeURIComponent(token)'));
+assert.ok(!mediaSource.includes('token: idToken'));
+assert.ok(!mediaSource.includes('text/plain'));
 assert.ok(!mediaSource.includes('tuna-skip-browser-warning'));
-assert.ok(!mediaSource.includes("'Content-Type': 'application/json'"));
-assert.ok(pushSource.includes("'Content-Type': 'text/plain;charset=UTF-8'"));
-assert.ok(!pushSource.includes('Authorization:'));
+assert.ok(pushSource.includes('Authorization: `Bearer ${idToken}`'));
+assert.ok(pushSource.includes("'Content-Type': 'application/json'"));
+assert.ok(!pushSource.includes('text/plain'));
+assert.ok(!pushSource.includes('token: await user.getIdToken()'));
 assert.ok(!pushSource.includes('tuna-skip-browser-warning'));
-console.log('PASS: Tuna API calls avoid CORS preflight headers');
+console.log('PASS: CloudPub API calls use Bearer authorization and application/json');
+
+// The Rust API must not retain the old Tuna compatibility hooks.
+const backendSource = await readFile('backend/src/main.rs', 'utf8');
+assert.ok(!backendSource.includes('tuna-skip-browser-warning'));
+assert.ok(!backendSource.includes('TUNA_'));
+assert.ok(!backendSource.includes('TokenQuery'));
+assert.ok(backendSource.includes('Method::OPTIONS'));
+assert.ok(backendSource.includes('header::AUTHORIZATION'));
+assert.ok(backendSource.includes('header::CONTENT_TYPE'));
+assert.ok(backendSource.includes('http://localhost:8000'));
+console.log('PASS: backend CORS is standard and Tuna compatibility hooks are gone');

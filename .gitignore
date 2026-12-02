@@ -14,8 +14,9 @@ auya-beacon.user.js
 service-account.json
 **/target/
 /server-launcher/beacon-api
-/server-launcher/tuna
+/server-launcher/clo
 
-# Optional local Tuna traffic policy; the launcher needs no tunnel config file
-.tuna.yml
+# CloudPub client state (agent_id + token) must persist on the server, not in Git
+/cloudpub/
+/server-launcher/cloudpub/
 /deploy-artifact/

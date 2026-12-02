@@ -1,17 +1,17 @@
-import { updatePushFocus } from '../services/push.js?v=26.12.02.02';
-import * as Chat from '../services/chat.js?v=26.12.02.02';
-import * as Emoji from '../emoji.js?v=26.12.02.02';
-import { updateCallButtons } from './calls.js?v=26.12.02.02';
-import { renderChatList } from './chat-list.js?v=26.12.02.02';
-import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=26.12.02.02';
-import { autoGrowComposer, cancelComposerMode, clearOwnTyping, restoreDraftIntoComposer } from './composer.js?v=26.12.02.02';
-import { dom } from './dom.js?v=26.12.02.02';
-import { closeMsgMenu } from './message-menu.js?v=26.12.02.02';
-import { buildMessageText, flashMessage, renderMessages, resetMessages, scheduleMessagesRender } from './messages.js?v=26.12.02.02';
-import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.02';
-import { exitSearchMode, syncChatUrl } from './search.js?v=26.12.02.02';
-import { state } from './state.js?v=26.12.02.02';
-import { createEl, plural, toast } from './utils.js?v=26.12.02.02';
+import { updatePushFocus } from '../services/push.js?v=26.12.02.03';
+import * as Chat from '../services/chat.js?v=26.12.02.03';
+import * as Emoji from '../emoji.js?v=26.12.02.03';
+import { updateCallButtons } from './calls.js?v=26.12.02.03';
+import { renderChatList } from './chat-list.js?v=26.12.02.03';
+import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=26.12.02.03';
+import { autoGrowComposer, cancelComposerMode, clearOwnTyping, restoreDraftIntoComposer } from './composer.js?v=26.12.02.03';
+import { dom } from './dom.js?v=26.12.02.03';
+import { closeMsgMenu } from './message-menu.js?v=26.12.02.03';
+import { buildMessageText, flashMessage, renderMessages, resetMessages, scheduleMessagesRender } from './messages.js?v=26.12.02.03';
+import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.03';
+import { exitSearchMode, syncChatUrl } from './search.js?v=26.12.02.03';
+import { state } from './state.js?v=26.12.02.03';
+import { createEl, plural, toast } from './utils.js?v=26.12.02.03';
 
 /**
  * Активный чат, предпросмотр канала, закрепы и лента
