@@ -1,4 +1,4 @@
-use axum::{body::Bytes, extract::{DefaultBodyLimit, Query, State}, http::{header, HeaderMap, HeaderValue, Method, StatusCode}, routing::{get, post}, Json, Router};
+use axum::{body::Bytes, extract::{DefaultBodyLimit, State}, http::{header, HeaderMap, HeaderValue, Method, StatusCode}, routing::{get, post}, Json, Router};
 use jsonwebtoken::{decode, decode_header, encode, jwk::JwkSet, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use s3::{creds::Credentials, Bucket, Region};
 use serde::{Deserialize, Serialize};
@@ -10,9 +10,9 @@ use uuid::Uuid;
 
 const MAX_FILE_SIZE: u64 = 52_428_800; // 50 MiB
 const PRESIGN_EXPIRY_SECS: u32 = 300; // 5 minutes
-// CORS Origin is the Beacon website even when the API is served through Tuna.
+// CORS Origin is the Beacon website even when the API is served through CloudPub.
 const DEFAULT_ALLOWED_ORIGINS: &str =
-    "https://beacon.testylemonad.ru,https://testylemonad.ru";
+    "https://beacon.testylemonad.ru,https://testylemonad.ru,http://localhost:8000";
 
 type Error = (StatusCode, &'static str);
 type Result<T> = std::result::Result<T, Error>;
@@ -25,12 +25,11 @@ fn invalid_firebase_token(reason: impl std::fmt::Display) -> Error {
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() }
 fn valid_id(s: &str) -> bool { !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') }
 
-fn request_token<'a>(headers: &'a HeaderMap, fallback: Option<&'a str>) -> Option<&'a str> {
+fn request_token(headers: &HeaderMap) -> Option<&str> {
     headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
-        .or(fallback)
 }
 
 fn parse_json_body<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
@@ -65,12 +64,8 @@ fn build_allowed_origins(
 fn cors_layer(origins: Vec<HeaderValue>) -> CorsLayer {
     CorsLayer::new()
         .allow_origin(origins)
-        .allow_methods([Method::GET, Method::POST])
-        .allow_headers([
-            header::AUTHORIZATION,
-            header::CONTENT_TYPE,
-            header::HeaderName::from_static("tuna-skip-browser-warning"),
-        ])
+        .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION])
 }
 
 /// Converts Unix timestamp (seconds) to UTC (year, month 1..=12) using Howard Hinnant's civil-from-days algorithm.
@@ -225,8 +220,8 @@ impl App {
         *cache = Some((token.clone(), Instant::now() + Duration::from_secs(ttl)));
         Ok(token)
     }
-    async fn uid(&self, headers: &HeaderMap, fallback_token: Option<&str>) -> Result<String> {
-        let Some(token) = request_token(headers, fallback_token)
+    async fn uid(&self, headers: &HeaderMap) -> Result<String> {
+        let Some(token) = request_token(headers)
             .filter(|token| !token.trim().is_empty())
         else {
             return Err(invalid_firebase_token("token is missing or empty"));
@@ -353,14 +348,9 @@ impl App {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct TokenQuery { token: Option<String> }
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct Notify {
     chat_id: String,
     message_id: String,
-    token: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -370,7 +360,6 @@ struct PresignRequest {
     file_name: String,
     content_type: String,
     file_size: u64,
-    token: Option<String>,
 }
 
 fn member(chat: &Value, uid: &str) -> bool {
@@ -380,9 +369,8 @@ fn member(chat: &Value, uid: &str) -> bool {
 async fn get_media_policy(
     State(s): State<Arc<App>>,
     headers: HeaderMap,
-    Query(query): Query<TokenQuery>,
 ) -> Result<Json<MediaPolicy>> {
-    s.uid(&headers, query.token.as_deref()).await?;
+    s.uid(&headers).await?;
     Ok(Json(s.media_policy().await))
 }
 
@@ -396,7 +384,7 @@ async fn presign_upload(
     let Some(bucket) = s.s3.as_ref() else {
         return Err((StatusCode::SERVICE_UNAVAILABLE, "S3 storage is not configured"));
     };
-    let uid = s.uid(&headers, req.token.as_deref()).await?;
+    let uid = s.uid(&headers).await?;
     if !valid_id(&req.chat_id) {
         return Err((StatusCode::BAD_REQUEST, "Invalid chatId"));
     }
@@ -438,7 +426,7 @@ async fn presign_upload(
 async fn notify(State(s): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Result<Json<Value>> {
     let n: Notify = parse_json_body(&body)?;
     let _permit = s.slots.try_acquire().map_err(|_| (StatusCode::TOO_MANY_REQUESTS, "Busy"))?;
-    let uid = s.uid(&headers, n.token.as_deref()).await?;
+    let uid = s.uid(&headers).await?;
     if !valid_id(&n.chat_id) || !valid_id(&n.message_id) { return Err((StatusCode::BAD_REQUEST, "Invalid ID")); }
     {
         let mut rate = s.rate.lock().await;
@@ -523,10 +511,10 @@ fn init_s3() -> std::result::Result<Option<Box<Bucket>>, Box<dyn std::error::Err
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     dotenvy::dotenv().ok();
-    // The .env file is shared with the launcher, but the Tuna credential is not
+    // The .env file is shared with the launcher, but the CloudPub token is not
     // needed by this process. Remove it before the API begins handling requests.
-    env::remove_var("TUNA_API_KEY");
-    env::remove_var("TUNA_TOKEN");
+    env::remove_var("CLOUDPUB_TOKEN");
+    env::remove_var("CLO_TOKEN");
     let raw = env::var("FIREBASE_SERVICE_ACCOUNT_JSON").or_else(|_| std::fs::read_to_string(env::var("FIREBASE_SERVICE_ACCOUNT_PATH").unwrap_or("./service-account.json".into())))?;
     let account: Account = serde_json::from_str(&raw)?;
     let project = env::var("FIREBASE_PROJECT_ID").unwrap_or("testy-beacon".into());
@@ -600,45 +588,72 @@ mod tests {
         }
     }
 
-    #[test] fn cors_defaults_allow_both_beacon_origins() {
+    #[test] fn cors_defaults_allow_production_and_local_origins() {
         let origins = build_allowed_origins(None).unwrap();
-        assert!(origins.contains(&HeaderValue::from_static("https://beacon.testylemonad.ru")));
-        assert!(origins.contains(&HeaderValue::from_static("https://testylemonad.ru")));
-    }
-    #[test] fn cors_extra_origins_cannot_replace_defaults() {
-        let origins = build_allowed_origins(Some(
-            "https://beacon.testylemonad.ru/,http://localhost:8000/",
-        ))
-        .unwrap();
-        assert_eq!(origins.len(), 3);
         assert!(origins.contains(&HeaderValue::from_static("https://beacon.testylemonad.ru")));
         assert!(origins.contains(&HeaderValue::from_static("https://testylemonad.ru")));
         assert!(origins.contains(&HeaderValue::from_static("http://localhost:8000")));
     }
-    #[test] fn bearer_header_and_body_token_are_supported() {
+    #[test] fn cors_extra_origins_cannot_replace_defaults() {
+        let origins = build_allowed_origins(Some(
+            "https://beacon.testylemonad.ru/,http://localhost:8000/,https://preview.example.test/",
+        ))
+        .unwrap();
+        assert_eq!(origins.len(), 4);
+        assert!(origins.contains(&HeaderValue::from_static("https://beacon.testylemonad.ru")));
+        assert!(origins.contains(&HeaderValue::from_static("https://testylemonad.ru")));
+        assert!(origins.contains(&HeaderValue::from_static("http://localhost:8000")));
+        assert!(origins.contains(&HeaderValue::from_static("https://preview.example.test")));
+    }
+    #[test] fn bearer_header_is_the_only_token_source() {
         let mut headers = HeaderMap::new();
         headers.insert(
             header::AUTHORIZATION,
             HeaderValue::from_static("Bearer header-token"),
         );
-        assert_eq!(request_token(&headers, Some("body-token")), Some("header-token"));
-        assert_eq!(request_token(&HeaderMap::new(), Some("body-token")), Some("body-token"));
-        assert_eq!(request_token(&HeaderMap::new(), None), None);
+        assert_eq!(request_token(&headers), Some("header-token"));
+        assert_eq!(request_token(&HeaderMap::new()), None);
     }
-    #[test] fn text_plain_json_body_parses_without_content_type_assumptions() {
+    #[test] fn json_body_parses_without_token_fields() {
         let request: PresignRequest = parse_json_body(
-            br#"{"chatId":"chat_1","fileName":"photo.webp","contentType":"image/webp","fileSize":42,"token":"id-token"}"#,
+            br#"{"chatId":"chat_1","fileName":"photo.webp","contentType":"image/webp","fileSize":42}"#,
         )
         .unwrap();
         assert_eq!(request.chat_id, "chat_1");
         assert_eq!(request.file_size, 42);
-        assert_eq!(request.token.as_deref(), Some("id-token"));
 
-        let legacy: PresignRequest = parse_json_body(
-            br#"{"chatId":"chat_1","fileName":"photo.webp","contentType":"image/webp","fileSize":42}"#,
-        )
-        .unwrap();
-        assert!(legacy.token.is_none());
+        let notify: Notify = parse_json_body(br#"{"chatId":"chat_1","messageId":"msg_1"}"#).unwrap();
+        assert_eq!(notify.chat_id, "chat_1");
+        assert_eq!(notify.message_id, "msg_1");
+    }
+    #[tokio::test]
+    async fn cors_preflight_allows_standard_json_and_authorization() {
+        let app = Router::new()
+            .route("/api/notify", post(|| async { StatusCode::UNAUTHORIZED }))
+            .layer(cors_layer(build_allowed_origins(None).unwrap()));
+        let request = axum::http::Request::builder()
+            .method(Method::OPTIONS)
+            .uri("/api/notify")
+            .header(header::ORIGIN, "https://beacon.testylemonad.ru")
+            .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+            .header(header::ACCESS_CONTROL_REQUEST_HEADERS, "authorization,content-type")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let headers = response.headers();
+        assert_eq!(
+            headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).and_then(|value| value.to_str().ok()),
+            Some("https://beacon.testylemonad.ru")
+        );
+        let methods = headers.get(header::ACCESS_CONTROL_ALLOW_METHODS).and_then(|value| value.to_str().ok()).unwrap_or("");
+        for method in ["GET", "POST", "OPTIONS"] {
+            assert!(methods.contains(method), "missing {method} in {methods}");
+        }
+        let allowed = headers.get(header::ACCESS_CONTROL_ALLOW_HEADERS).and_then(|value| value.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+        for name in ["content-type", "authorization"] {
+            assert!(allowed.contains(name), "missing {name} in {allowed}");
+        }
     }
     #[test] fn ids_reject_paths() { for id in ["", "../users", "a.b", "a/b", "a?x"] { assert!(!valid_id(id)); } assert!(valid_id("-abc_123")); }
     #[test] fn membership_requires_true() { let c = json!({"users":{"a":true,"b":false},"owner":"c"}); assert!(member(&c,"a")); assert!(member(&c,"c")); assert!(!member(&c,"b")); }

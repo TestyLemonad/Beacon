@@ -1,6 +1,6 @@
-import { auth } from '../firebase-config.js?v=26.12.02.02';
-import { apiUrl } from '../push-config.js?v=26.12.02.02';
-import { storageBaseUrls, MAX_ATTACHMENT_SIZE } from '../media-config.js?v=26.12.02.02';
+import { auth } from '../firebase-config.js?v=26.12.02.03';
+import { apiUrl } from '../push-config.js?v=26.12.02.03';
+import { storageBaseUrls, MAX_ATTACHMENT_SIZE } from '../media-config.js?v=26.12.02.03';
 
 let cachedPolicy = null;
 let cachedPolicyAt = 0;
@@ -19,8 +19,8 @@ export async function fetchMediaPolicy() {
     if (typeof token !== 'string' || !token.trim()) {
       throw new Error('Firebase не вернул ID token');
     }
-    const policyUrl = `${apiUrl('/api/media-policy')}?token=${encodeURIComponent(token)}`;
-    const resp = await fetch(policyUrl, {
+    const resp = await fetch(apiUrl('/api/media-policy'), {
+      headers: { Authorization: `Bearer ${token}` },
       cache: 'no-store',
       signal: AbortSignal.timeout(5000),
     });
@@ -154,13 +154,15 @@ export async function uploadAttachment(chatId, file, { compress = true, onProgre
 
   const presignResp = await fetch(apiUrl('/api/presign-upload'), {
     method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
     body: JSON.stringify({
       chatId,
       fileName: prepared.name || originalName,
       contentType,
       fileSize: prepared.size,
-      token: idToken,
     }),
     signal: AbortSignal.timeout(30000),
   });

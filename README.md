@@ -27,7 +27,7 @@
 
 ## Web Push и Rust API
 
-Пошаговая настройка FCM, Tuna-туннеля, GitHub Actions и контейнера с 400 МБ ОЗУ: [инструкция развёртывания](docs/web-push-deploy.md).
+Пошаговая настройка FCM, туннеля CloudPub, GitHub Actions и контейнера с 400 МБ ОЗУ: [инструкция развёртывания](docs/web-push-deploy.md).
 Фронтенд по-прежнему без сборщика; `/backend` собирается отдельно в CI, `/server-launcher` — минимальный запускатель на сервере.
 
 ## Содержание
@@ -248,10 +248,10 @@ Beacon/
 │   ├── Cargo.toml              # Конфигурация сборки лаунчера
 │   ├── .env.example            # Пример переменных окружения
 │   └── src/
-│       └── main.rs             # Логика запуска API и клиента Tuna
+│       └── main.rs             # Логика запуска API и клиента CloudPub (clo)
 │
 ├── docs/
-│   └── web-push-deploy.md      # Инструкция по развёртыванию FCM, Tuna и CI
+│   └── web-push-deploy.md      # Инструкция по развёртыванию FCM, CloudPub и CI
 │
 ├── .github/
 │   └── workflows/
