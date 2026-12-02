@@ -1,4 +1,4 @@
-use axum::{extract::{DefaultBodyLimit, State}, http::{header, HeaderMap, HeaderValue, Method, StatusCode}, routing::{get, post}, Json, Router};
+use axum::{body::Bytes, extract::{DefaultBodyLimit, Query, State}, http::{header, HeaderMap, HeaderValue, Method, StatusCode}, routing::{get, post}, Json, Router};
 use jsonwebtoken::{decode, decode_header, encode, jwk::JwkSet, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use s3::{creds::Credentials, Bucket, Region};
 use serde::{Deserialize, Serialize};
@@ -20,6 +20,18 @@ fn upstream(_: impl std::fmt::Display) -> Error { (StatusCode::BAD_GATEWAY, "Fir
 fn forbidden() -> Error { (StatusCode::FORBIDDEN, "Forbidden") }
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() }
 fn valid_id(s: &str) -> bool { !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') }
+
+fn request_token<'a>(headers: &'a HeaderMap, fallback: Option<&'a str>) -> Option<&'a str> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .or(fallback)
+}
+
+fn parse_json_body<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
+    serde_json::from_slice(body).map_err(|_| (StatusCode::BAD_REQUEST, "Invalid JSON"))
+}
 
 fn build_allowed_origins(
     configured: Option<&str>,
@@ -195,9 +207,9 @@ impl App {
         *cache = Some((token.clone(), Instant::now() + Duration::from_secs(ttl)));
         Ok(token)
     }
-    async fn uid(&self, headers: &HeaderMap) -> Result<String> {
+    async fn uid(&self, headers: &HeaderMap, fallback_token: Option<&str>) -> Result<String> {
         let unauthorized = || (StatusCode::UNAUTHORIZED, "Invalid Firebase ID token");
-        let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).ok_or_else(unauthorized)?;
+        let token = request_token(headers, fallback_token).ok_or_else(unauthorized)?;
         let h = decode_header(token).map_err(|_| unauthorized())?;
         if h.alg != Algorithm::RS256 { return Err(unauthorized()); }
         let kid = h.kid.ok_or_else(unauthorized)?;
@@ -262,7 +274,15 @@ impl App {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Notify { chat_id: String, message_id: String }
+struct TokenQuery { token: Option<String> }
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Notify {
+    chat_id: String,
+    message_id: String,
+    token: Option<String>,
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -271,22 +291,33 @@ struct PresignRequest {
     file_name: String,
     content_type: String,
     file_size: u64,
+    token: Option<String>,
 }
 
 fn member(chat: &Value, uid: &str) -> bool {
     chat["owner"].as_str() == Some(uid) || ["users", "admins", "subscribers"].iter().any(|k| chat[*k][uid] == true)
 }
 
-async fn get_media_policy(State(s): State<Arc<App>>) -> Json<MediaPolicy> {
-    Json(s.media_policy().await)
+async fn get_media_policy(
+    State(s): State<Arc<App>>,
+    headers: HeaderMap,
+    Query(query): Query<TokenQuery>,
+) -> Result<Json<MediaPolicy>> {
+    s.uid(&headers, query.token.as_deref()).await?;
+    Ok(Json(s.media_policy().await))
 }
 
-async fn presign_upload(State(s): State<Arc<App>>, headers: HeaderMap, Json(req): Json<PresignRequest>) -> Result<Json<Value>> {
+async fn presign_upload(
+    State(s): State<Arc<App>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Value>> {
+    let req: PresignRequest = parse_json_body(&body)?;
     let _permit = s.slots.try_acquire().map_err(|_| (StatusCode::TOO_MANY_REQUESTS, "Busy"))?;
     let Some(bucket) = s.s3.as_ref() else {
         return Err((StatusCode::SERVICE_UNAVAILABLE, "S3 storage is not configured"));
     };
-    let uid = s.uid(&headers).await?;
+    let uid = s.uid(&headers, req.token.as_deref()).await?;
     if !valid_id(&req.chat_id) {
         return Err((StatusCode::BAD_REQUEST, "Invalid chatId"));
     }
@@ -325,9 +356,10 @@ async fn presign_upload(State(s): State<Arc<App>>, headers: HeaderMap, Json(req)
     })))
 }
 
-async fn notify(State(s): State<Arc<App>>, headers: HeaderMap, Json(n): Json<Notify>) -> Result<Json<Value>> {
+async fn notify(State(s): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Result<Json<Value>> {
+    let n: Notify = parse_json_body(&body)?;
     let _permit = s.slots.try_acquire().map_err(|_| (StatusCode::TOO_MANY_REQUESTS, "Busy"))?;
-    let uid = s.uid(&headers).await?;
+    let uid = s.uid(&headers, n.token.as_deref()).await?;
     if !valid_id(&n.chat_id) || !valid_id(&n.message_id) { return Err((StatusCode::BAD_REQUEST, "Invalid ID")); }
     {
         let mut rate = s.rate.lock().await;
@@ -478,6 +510,31 @@ mod tests {
         assert!(origins.contains(&HeaderValue::from_static("https://beacon.testylemonad.ru")));
         assert!(origins.contains(&HeaderValue::from_static("https://testylemonad.ru")));
         assert!(origins.contains(&HeaderValue::from_static("http://localhost:8000")));
+    }
+    #[test] fn bearer_header_and_body_token_are_supported() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("Bearer header-token"),
+        );
+        assert_eq!(request_token(&headers, Some("body-token")), Some("header-token"));
+        assert_eq!(request_token(&HeaderMap::new(), Some("body-token")), Some("body-token"));
+        assert_eq!(request_token(&HeaderMap::new(), None), None);
+    }
+    #[test] fn text_plain_json_body_parses_without_content_type_assumptions() {
+        let request: PresignRequest = parse_json_body(
+            br#"{"chatId":"chat_1","fileName":"photo.webp","contentType":"image/webp","fileSize":42,"token":"id-token"}"#,
+        )
+        .unwrap();
+        assert_eq!(request.chat_id, "chat_1");
+        assert_eq!(request.file_size, 42);
+        assert_eq!(request.token.as_deref(), Some("id-token"));
+
+        let legacy: PresignRequest = parse_json_body(
+            br#"{"chatId":"chat_1","fileName":"photo.webp","contentType":"image/webp","fileSize":42}"#,
+        )
+        .unwrap();
+        assert!(legacy.token.is_none());
     }
     #[test] fn ids_reject_paths() { for id in ["", "../users", "a.b", "a/b", "a?x"] { assert!(!valid_id(id)); } assert!(valid_id("-abc_123")); }
     #[test] fn membership_requires_true() { let c = json!({"users":{"a":true,"b":false},"owner":"c"}); assert!(member(&c,"a")); assert!(member(&c,"c")); assert!(!member(&c,"b")); }

@@ -1,6 +1,6 @@
-import { auth } from '../firebase-config.js?v=26.12.01.11';
-import { apiUrl } from '../push-config.js?v=26.12.01.11';
-import { storageBaseUrls, MAX_ATTACHMENT_SIZE } from '../media-config.js?v=26.12.01.11';
+import { auth } from '../firebase-config.js?v=26.12.02.01';
+import { apiUrl } from '../push-config.js?v=26.12.02.01';
+import { storageBaseUrls, MAX_ATTACHMENT_SIZE } from '../media-config.js?v=26.12.02.01';
 
 let cachedPolicy = null;
 let cachedPolicyAt = 0;
@@ -13,8 +13,10 @@ export async function fetchMediaPolicy() {
     return cachedPolicy;
   }
   try {
-    const resp = await fetch(apiUrl('/api/media-policy'), {
-      headers: { 'tuna-skip-browser-warning': 'true' },
+    const token = await auth.currentUser?.getIdToken();
+    const policyUrl = new URL(apiUrl('/api/media-policy'));
+    if (token) policyUrl.searchParams.set('token', token);
+    const resp = await fetch(policyUrl, {
       cache: 'no-store',
       signal: AbortSignal.timeout(5000),
     });
@@ -145,16 +147,13 @@ export async function uploadAttachment(chatId, file, { compress = true, onProgre
 
   const presignResp = await fetch(apiUrl('/api/presign-upload'), {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-      'tuna-skip-browser-warning': 'true',
-    },
+    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
     body: JSON.stringify({
       chatId,
       fileName: prepared.name || originalName,
       contentType,
       fileSize: prepared.size,
+      token: idToken,
     }),
     signal: AbortSignal.timeout(30000),
   });

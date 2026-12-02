@@ -106,3 +106,15 @@ assert.equal(apiConfig.apiUrl('/api/media-policy'), `${apiConfig.apiBaseUrl}/api
 assert.equal(apiConfig.apiUrl('///api/presign-upload'), `${apiConfig.apiBaseUrl}/api/presign-upload`);
 assert.ok(!apiConfig.apiUrl('/api/notify').includes('//api/'));
 console.log('PASS: Tuna API URL normalization prevents //api paths');
+
+// Every frontend Tuna API request uses only CORS-safelisted methods/headers.
+const mediaSource = await readFile('services/media.js', 'utf8');
+assert.ok(mediaSource.includes("policyUrl.searchParams.set('token', token)"));
+assert.ok(mediaSource.includes("'Content-Type': 'text/plain;charset=UTF-8'"));
+assert.ok(!mediaSource.includes('Authorization:'));
+assert.ok(!mediaSource.includes('tuna-skip-browser-warning'));
+assert.ok(!mediaSource.includes("'Content-Type': 'application/json'"));
+assert.ok(pushSource.includes("'Content-Type': 'text/plain;charset=UTF-8'"));
+assert.ok(!pushSource.includes('Authorization:'));
+assert.ok(!pushSource.includes('tuna-skip-browser-warning'));
+console.log('PASS: Tuna API calls avoid CORS preflight headers');

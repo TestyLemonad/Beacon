@@ -1,7 +1,7 @@
-import { app, auth, db } from '../firebase-config.js?v=26.12.01.11';
+import { app, auth, db } from '../firebase-config.js?v=26.12.02.01';
 import { onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js';
 import { ref, set, remove, update } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { vapidKey, apiUrl } from '../push-config.js?v=26.12.01.11';
+import { vapidKey, apiUrl } from '../push-config.js?v=26.12.02.01';
 
 let sdkPromise;
 let registration;
@@ -97,12 +97,9 @@ export async function notifyMessage(chatId, messageId) {
   if (!user) return;
   const response = await fetch(apiUrl('/api/notify'), {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${await user.getIdToken()}`,
-      'tuna-skip-browser-warning': 'true',
-    },
-    body: JSON.stringify({ chatId, messageId }), signal: AbortSignal.timeout(30000),
+    headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+    body: JSON.stringify({ chatId, messageId, token: await user.getIdToken() }),
+    signal: AbortSignal.timeout(30000),
   });
   if (!response.ok) throw new Error(`Push API: HTTP ${response.status}`);
   const result = await response.json();

@@ -1,16 +1,16 @@
-import * as Chat from '../services/chat.js?v=26.12.01.11';
-import * as Emoji from '../emoji.js?v=26.12.01.11';
-import { setBlocked, setUserBanned } from './access.js?v=26.12.01.11';
-import { openTargetAdmin, refreshReservedNameCache } from './admin-target.js?v=26.12.01.11';
-import { openSettingsModal } from './chat-settings.js?v=26.12.01.11';
-import { closeActiveChat, updateChatStatus } from './chat-view.js?v=26.12.01.11';
-import { dom } from './dom.js?v=26.12.01.11';
-import { openStatsModal } from './extras.js?v=26.12.01.11';
-import { buildMessageText } from './messages.js?v=26.12.01.11';
-import { applyChatMute, isChatMuted } from './notifications.js?v=26.12.01.11';
-import { adminRightsOn, applyAliasHint, applyChatAvatar, applyProfileAvatar, applyStatus, chatItemStatus, createIcon, getChatTitle, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.12.01.11';
-import { state } from './state.js?v=26.12.01.11';
-import { createEl, toast } from './utils.js?v=26.12.01.11';
+import * as Chat from '../services/chat.js?v=26.12.02.01';
+import * as Emoji from '../emoji.js?v=26.12.02.01';
+import { setBlocked, setUserBanned } from './access.js?v=26.12.02.01';
+import { openTargetAdmin, refreshReservedNameCache } from './admin-target.js?v=26.12.02.01';
+import { openSettingsModal } from './chat-settings.js?v=26.12.02.01';
+import { closeActiveChat, updateChatStatus } from './chat-view.js?v=26.12.02.01';
+import { dom } from './dom.js?v=26.12.02.01';
+import { openStatsModal } from './extras.js?v=26.12.02.01';
+import { buildMessageText } from './messages.js?v=26.12.02.01';
+import { applyChatMute, isChatMuted } from './notifications.js?v=26.12.02.01';
+import { adminRightsOn, applyAliasHint, applyChatAvatar, applyProfileAvatar, applyStatus, chatItemStatus, createIcon, getChatTitle, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.12.02.01';
+import { state } from './state.js?v=26.12.02.01';
+import { createEl, toast } from './utils.js?v=26.12.02.01';
 
 /**
  * Всплывающее меню чата (клик по аватарке в шапке)
