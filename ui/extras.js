@@ -1,10 +1,10 @@
-import * as Chat from '../services/chat.js?v=26.12.02.04';
-import * as Emoji from '../emoji.js?v=26.12.02.04';
-import { dom } from './dom.js?v=26.12.02.04';
-import { buildMessageText, flashMessage, scrollMessagesToBottom } from './messages.js?v=26.12.02.04';
-import { adminRightsOn, applyProfileAvatar, applyUserStatus, createIcon, getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.04';
-import { state } from './state.js?v=26.12.02.04';
-import { createEl, formatListTime, plural, pluralViews, toast } from './utils.js?v=26.12.02.04';
+import * as Chat from '../services/chat.js?v=26.12.02.05';
+import * as Emoji from '../emoji.js?v=26.12.02.05';
+import { dom } from './dom.js?v=26.12.02.05';
+import { buildMessageText, flashMessage, scrollMessagesToBottom } from './messages.js?v=26.12.02.05';
+import { adminRightsOn, applyProfileAvatar, applyUserStatus, createIcon, getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.05';
+import { state } from './state.js?v=26.12.02.05';
+import { createEl, formatListTime, plural, pluralViews, toast } from './utils.js?v=26.12.02.05';
 
 /**
  * Опросы, комментарии к постам и статистика канала
@@ -22,7 +22,7 @@ function addPollOptionRow(value = '') {
   const input = createEl('input', 'input');
   input.type = 'text';
   input.placeholder = 'Вариант ответа';
-  input.maxLength = 100;
+  input.maxLength = Chat.POLL_OPTION_MAX;
   input.value = value;
 
   const remove = createEl('button', 'poll-option-remove');
@@ -50,6 +50,21 @@ function openPollModal() {
   dom.pollError.classList.add('hidden');
   dom.pollOverlay.classList.remove('hidden');
   dom.pollQuestion.focus();
+}
+
+/**
+ * Применить лимиты из /app_config к формам опроса и комментариев.
+ * Правила БД и сервис всё равно проверяют длину на отправке.
+ */
+export function applyExtrasLimits(config = Chat.getAppConfig()) {
+  if (dom.pollQuestion) dom.pollQuestion.maxLength = Chat.POLL_QUESTION_MAX;
+  if (dom.commentsInput) {
+    dom.commentsInput.maxLength = Number(config?.maxCommentLength)
+      || Chat.APP_CONFIG_DEFAULTS.maxCommentLength;
+  }
+  for (const input of dom.pollOptions?.querySelectorAll('input') || []) {
+    input.maxLength = Chat.POLL_OPTION_MAX;
+  }
 }
 
 export function closePollModal() {
@@ -207,7 +222,7 @@ export async function openStatsModal() {
   if (!chat || chat.type !== 'channel' || !chat.admins?.[state.user?.uid]) return;
 
   dom.statsHeading.textContent = `Статистика · ${getChatTitle(chat)}`;
-  dom.statsCards.innerHTML = createEl('p', 'stats-empty', 'Считаем…').outerHTML;
+  dom.statsCards.replaceChildren(createEl('p', 'stats-empty', 'Считаем…'));
   dom.statsChart.innerHTML = '';
   dom.statsTop.innerHTML = '';
   if (dom.statsFullLink) {
@@ -332,6 +347,8 @@ function renderStats(chatId, chat, messages, viewsMap) {
 
 /** Навесить обработчики интерфейса этого модуля. */
 export function initExtras() {
+  applyExtrasLimits();
+
   // --- Опросы ---
   dom.pollBtn.addEventListener('click', openPollModal);
   dom.pollClose.addEventListener('click', closePollModal);
@@ -340,8 +357,9 @@ export function initExtras() {
     if (event.target === dom.pollOverlay) closePollModal();
   });
   dom.pollAddOption.addEventListener('click', () => {
-    if (dom.pollOptions.children.length >= 10) {
-      toast('Не больше 10 вариантов');
+    const max = Math.min(Chat.POLL_MAX_OPTIONS, Chat.getAppConfig().maxPollOptions);
+    if (dom.pollOptions.children.length >= max) {
+      toast(`Не больше ${max} вариантов`);
       return;
     }
     addPollOptionRow();
@@ -367,7 +385,9 @@ export function initExtras() {
       await Chat.sendComment(post.chatId, post.msgId, state.user.uid, text);
     } catch (error) {
       console.error(error);
-      toast('Не удалось отправить комментарий', 'error');
+      const raw = String(error?.message || '');
+      const friendly = raw && !/permission/i.test(raw) && !/^[A-Z_]+:/.test(raw);
+      toast(friendly ? raw : 'Не удалось отправить комментарий', 'error');
       dom.commentsInput.value = text;
     }
   });

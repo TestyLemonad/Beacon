@@ -90,6 +90,7 @@ export const dom = {
   channelLocked: $('channel-locked'),
   messageForm: $('message-form'),
   messageInput: $('message-input'),
+  composerCounter: $('composer-counter'),
   emojiBtn: $('emoji-btn'),
   sendBtn: $('send-btn'),
 
@@ -240,6 +241,19 @@ export const dom = {
   prefsDeleteUserInput: $('prefs-delete-user-input'),
   prefsDeleteUserBtn: $('prefs-delete-user-btn'),
   prefsDeleteUserError: $('prefs-delete-user-error'),
+  prefsLimitsField: $('prefs-limits-field'),
+  prefsLimitMessage: $('prefs-limit-message'),
+  prefsLimitComment: $('prefs-limit-comment'),
+  prefsLimitMessageCooldown: $('prefs-limit-message-cooldown'),
+  prefsLimitCommentCooldown: $('prefs-limit-comment-cooldown'),
+  prefsLimitChats: $('prefs-limit-chats'),
+  prefsLimitImages: $('prefs-limit-images'),
+  prefsLimitReactions: $('prefs-limit-reactions'),
+  prefsLimitPoll: $('prefs-limit-poll'),
+  prefsLimitAntispam: $('prefs-limit-antispam'),
+  prefsLimitSave: $('prefs-limit-save'),
+  prefsLimitReset: $('prefs-limit-reset'),
+  prefsLimitError: $('prefs-limit-error'),
 
   // Подокна настроек: оформление, приватность, безопасность, аккаунт, данные, админка
   appearanceOverlay: $('appearance-overlay'),

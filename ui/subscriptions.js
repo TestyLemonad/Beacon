@@ -1,14 +1,14 @@
-import { syncPush } from '../services/push.js?v=26.12.02.04';
-import * as Chat from '../services/chat.js?v=26.12.02.04';
-import * as Sessions from '../services/sessions.js?v=26.12.02.04';
-import { hideBannedScreen } from './access.js?v=26.12.02.04';
-import { refreshTargetAdminCard, refreshUsernameAdminBlocks } from './admin-target.js?v=26.12.02.04';
-import { closeInvitesModal, loadUsernameAliases } from './admin-usernames.js?v=26.12.02.04';
-import { logoutCurrentUser } from './auth-screen.js?v=26.12.02.04';
-import { archivedChats, closeChatCtxMenu, renderChatCtxFolders, renderChatCtxMenu, renderChatCtxNotify } from './chat-list-menu.js?v=26.12.02.04';
-import { closeArchiveModal, renderArchiveList, resetChatList, scheduleChatListRender } from './chat-list.js?v=26.12.02.04';
-import { renderChatMenu } from './chat-menu.js?v=26.12.02.04';
-import { closeSettingsModal, renderSettingsAdmins, renderSettingsAliases, renderSettingsMembers, settingsChatId } from './chat-settings.js?v=26.12.02.04';
+import { syncPush } from '../services/push.js?v=26.12.02.05';
+import * as Chat from '../services/chat.js?v=26.12.02.05';
+import * as Sessions from '../services/sessions.js?v=26.12.02.05';
+import { hideBannedScreen } from './access.js?v=26.12.02.05';
+import { refreshTargetAdminCard, refreshUsernameAdminBlocks } from './admin-target.js?v=26.12.02.05';
+import { closeInvitesModal, loadUsernameAliases } from './admin-usernames.js?v=26.12.02.05';
+import { logoutCurrentUser } from './auth-screen.js?v=26.12.02.05';
+import { archivedChats, closeChatCtxMenu, renderChatCtxFolders, renderChatCtxMenu, renderChatCtxNotify } from './chat-list-menu.js?v=26.12.02.05';
+import { closeArchiveModal, renderArchiveList, resetChatList, scheduleChatListRender } from './chat-list.js?v=26.12.02.05';
+import { renderChatMenu } from './chat-menu.js?v=26.12.02.05';
+import { closeSettingsModal, renderSettingsAdmins, renderSettingsAliases, renderSettingsMembers, settingsChatId } from './chat-settings.js?v=26.12.02.05';
 import {
   clearChatScoped,
   closeActiveChat,
@@ -16,22 +16,23 @@ import {
   setupChatScoped,
   syncActiveChatMetaFromServer,
   syncActiveChatReadsFromServer,
-} from './chat-view.js?v=26.12.02.04';
-import { startCallSubscriptions, stopCallSubscriptions } from './calls.js?v=26.12.02.04';
-import { cancelComposerMode } from './composer.js?v=26.12.02.04';
-import { dom } from './dom.js?v=26.12.02.04';
-import { closeCommentsModal, closePollModal, closeStatsModal } from './extras.js?v=26.12.02.04';
-import { closeMsgMenu } from './message-menu.js?v=26.12.02.04';
-import { renderMessages, resetMessages } from './messages.js?v=26.12.02.04';
-import { maybeNotifyChat, resetNotifications, scheduleMuteRefresh, startNotificationWindow } from './notifications.js?v=26.12.02.04';
-import { closePrefsModal, renderPrefsModal } from './prefs.js?v=26.12.02.04';
-import { renderProfileAliases } from './profile-modal.js?v=26.12.02.04';
-import { scheduleProfileRefresh, stopProfileWatch, updateSidebarUser, watchUserProfiles } from './profile-view.js?v=26.12.02.04';
-import { exitSearchMode } from './search.js?v=26.12.02.04';
-import { DEV_CHANNEL_ID, state } from './state.js?v=26.12.02.04';
-import { refreshStatsAuto, startStatsAuto, stopStatsAuto } from './stats-auto.js?v=26.12.02.04';
-import { renderCurrentStatus, renderStatusPreview } from './status-admin.js?v=26.12.02.04';
-import { toast } from './utils.js?v=26.12.02.04';
+} from './chat-view.js?v=26.12.02.05';
+import { startCallSubscriptions, stopCallSubscriptions } from './calls.js?v=26.12.02.05';
+import { applyComposerLimits, cancelComposerMode } from './composer.js?v=26.12.02.05';
+import { dom } from './dom.js?v=26.12.02.05';
+import { applyExtrasLimits, closeCommentsModal, closePollModal, closeStatsModal } from './extras.js?v=26.12.02.05';
+import { closeMsgMenu } from './message-menu.js?v=26.12.02.05';
+import { renderMessages, resetMessages } from './messages.js?v=26.12.02.05';
+import { setMarkdownImageLimit } from './markdown.js?v=26.12.02.05';
+import { maybeNotifyChat, resetNotifications, scheduleMuteRefresh, startNotificationWindow } from './notifications.js?v=26.12.02.05';
+import { closePrefsModal, renderPrefsModal } from './prefs.js?v=26.12.02.05';
+import { renderProfileAliases } from './profile-modal.js?v=26.12.02.05';
+import { scheduleProfileRefresh, stopProfileWatch, updateSidebarUser, watchUserProfiles } from './profile-view.js?v=26.12.02.05';
+import { exitSearchMode } from './search.js?v=26.12.02.05';
+import { DEV_CHANNEL_ID, state } from './state.js?v=26.12.02.05';
+import { refreshStatsAuto, startStatsAuto, stopStatsAuto } from './stats-auto.js?v=26.12.02.05';
+import { renderCurrentStatus, renderStatusPreview } from './status-admin.js?v=26.12.02.05';
+import { toast } from './utils.js?v=26.12.02.05';
 
 /**
  * Подписки Realtime Database и их очистка
@@ -192,6 +193,19 @@ export function startSubscriptions() {
   });
   state.subscriptions.presence = Chat.startPresence(uid);
 
+  // Общие лимиты приложения и свои метки антиспама: нужны, чтобы заранее
+  // показать «слишком часто» и не отправлять заведомо отклонённый запрос.
+  state.subscriptions.appConfig = Chat.subscribeToAppConfig((config) => {
+    state.appConfig = config;
+    applyComposerLimits(config);
+    applyExtrasLimits(config);
+    setMarkdownImageLimit(config.maxMarkdownImages);
+    if (!dom.adminOverlay.classList.contains('hidden')) renderPrefsModal();
+  });
+  state.subscriptions.rateLimits = Chat.subscribeToMyRateLimits(uid, (limits) => {
+    state.rateLimits = limits || {};
+  });
+
   // Входящие звонки: отдельная ветка /incoming_calls/$uid.
   startCallSubscriptions(uid);
 
@@ -261,6 +275,8 @@ export function teardownSubscriptions() {
   state.subscriptions.userSettings?.();
   state.subscriptions.devPromo?.();
   state.subscriptions.presence?.();
+  state.subscriptions.appConfig?.();
+  state.subscriptions.rateLimits?.();
   state.subscriptions.myBan?.();
   state.subscriptions.myDeleted?.();
   state.subscriptions.bans?.();
@@ -283,6 +299,9 @@ export function teardownSubscriptions() {
   state.subscriptions.userSettings = null;
   state.subscriptions.devPromo = null;
   state.subscriptions.presence = null;
+  state.subscriptions.appConfig = null;
+  state.subscriptions.rateLimits = null;
+  Chat.clearRateLimitsCache();
   state.subscriptions.myBan = null;
   state.subscriptions.myDeleted = null;
   state.subscriptions.bans = null;
@@ -341,7 +360,7 @@ export function teardownSubscriptions() {
 
 
 /**
- * Дозаполнить публичный индекс входа (только супер-админ).
+ * Привести в порядок email и индекс входа (только супер-админ).
  * Запускается в простое и один раз за сессию: чтение /usernames и /users
  * целиком не должно конкурировать с загрузкой чатов при входе.
  */
@@ -351,8 +370,12 @@ export function scheduleLoginIndexBackfill(uid) {
 
   const run = () => {
     Chat.isRootAdmin(uid)
-      .then((isRoot) => (isRoot ? Chat.backfillLoginIndex() : 0))
-      .catch((error) => console.warn('Не удалось дозаполнить индекс входа:', error));
+      .then((isRoot) => (isRoot ? Chat.backfillLoginIndex() : null))
+      .then((result) => {
+        if (!result || (!result.emailsMoved && !result.emailsCleared && !result.indexed)) return;
+        console.info('Индекс входа и email приведены в порядок:', result);
+      })
+      .catch((error) => console.warn('Не удалось привести в порядок индекс входа:', error));
   };
 
   if (typeof window.requestIdleCallback === 'function') {

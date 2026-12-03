@@ -1,12 +1,12 @@
-import * as Chat from '../services/chat.js?v=26.12.02.04';
-import * as Media from '../services/media.js?v=26.12.02.04';
-import * as Emoji from '../emoji.js?v=26.12.02.04';
-import { dom } from './dom.js?v=26.12.02.04';
-import { toggleReaction } from './message-menu.js?v=26.12.02.04';
-import { scrollMessagesToBottom } from './messages.js?v=26.12.02.04';
-import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.12.02.04';
-import { state } from './state.js?v=26.12.02.04';
-import { isTouchDevice, toast } from './utils.js?v=26.12.02.04';
+import * as Chat from '../services/chat.js?v=26.12.02.05';
+import * as Media from '../services/media.js?v=26.12.02.05';
+import * as Emoji from '../emoji.js?v=26.12.02.05';
+import { dom } from './dom.js?v=26.12.02.05';
+import { toggleReaction } from './message-menu.js?v=26.12.02.05';
+import { scrollMessagesToBottom } from './messages.js?v=26.12.02.05';
+import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.12.02.05';
+import { state } from './state.js?v=26.12.02.05';
+import { isTouchDevice, toast } from './utils.js?v=26.12.02.05';
 
 /**
  * Поле ввода, черновики, отправка, ответ и редактирование
@@ -165,6 +165,30 @@ document.addEventListener('visibilitychange', () => {
 export function restoreDraftIntoComposer() {
   dom.messageInput.value = loadDraft(state.activeChatId);
   autoGrowComposer();
+  updateComposerCounter();
+}
+
+/** Счётчик длины сообщения: показывается у самого лимита. */
+function updateComposerCounter() {
+  const counter = dom.composerCounter;
+  if (!counter) return;
+  const max = dom.messageInput.maxLength || Chat.APP_CONFIG_DEFAULTS.maxMessageLength;
+  const length = dom.messageInput.value.length;
+  const nearLimit = length >= Math.floor(max * 0.9);
+  counter.classList.toggle('hidden', !nearLimit);
+  counter.classList.toggle('limit', length >= max);
+  counter.textContent = nearLimit ? `${length} / ${max}` : '';
+}
+
+/**
+ * Применить лимиты из /app_config к полю ввода.
+ * maxlength не даёт набрать и вставить больше лимита; правила БД и
+ * Chat.sendMessage всё равно проверяют длину на отправке.
+ */
+export function applyComposerLimits(config = Chat.getAppConfig()) {
+  const max = Number(config?.maxMessageLength) || Chat.APP_CONFIG_DEFAULTS.maxMessageLength;
+  if (dom.messageInput) dom.messageInput.maxLength = max;
+  updateComposerCounter();
 }
 
 /** Плашка над полем ввода: обычный режим / «ответ» / «редактирование». */
@@ -175,6 +199,7 @@ export function setComposerMode(mode) {
     dom.composerContext.classList.add('hidden');
     dom.messageInput.value = '';
     autoGrowComposer();
+    updateComposerCounter();
     return;
   }
 
@@ -188,6 +213,7 @@ export function setComposerMode(mode) {
   }
   dom.composerContextText.textContent = Chat.messageSnippet(mode.message.text, 90);
   autoGrowComposer();
+  updateComposerCounter();
   dom.messageInput.focus();
 }
 
@@ -197,6 +223,7 @@ export function cancelComposerMode() {
   dom.composerContext.classList.add('hidden');
   dom.messageInput.value = '';
   restoreDraftIntoComposer(); // вернуть в поле черновик чата
+  updateComposerCounter();
 }
 
 /** Авторастягивание поля ввода: от одной строки до 148 px. */
@@ -288,6 +315,7 @@ async function handleSendMessage(event) {
   // Оптимистично очищаем поле; при ошибке вернём текст обратно.
   dom.messageInput.value = '';
   autoGrowComposer();
+  updateComposerCounter();
   clearOwnTyping();
   if (mode?.type !== 'edit') clearDraft(chatId);
   dom.composerContext.classList.add('hidden');
@@ -315,9 +343,17 @@ async function handleSendMessage(event) {
     }
   } catch (error) {
     console.error(error);
-    toast(mode?.type === 'edit' ? 'Не удалось изменить сообщение' : 'Не удалось отправить сообщение', 'error');
+    // Понятные причины (лимит длины, антиспам, нет прав) показываем как есть,
+    // сырые коды Firebase заменяем общим текстом.
+    const raw = String(error?.message || '');
+    const friendly = raw && !/permission/i.test(raw) && !/^[A-Z_]+:/.test(raw);
+    toast(
+      friendly ? raw : (mode?.type === 'edit' ? 'Не удалось изменить сообщение' : 'Не удалось отправить сообщение'),
+      'error',
+    );
     dom.messageInput.value = text;
     autoGrowComposer();
+    updateComposerCounter();
     if (mode?.type !== 'edit') saveDraft(chatId, text);
     if (mode) {
       state.composerMode = mode;
@@ -358,6 +394,7 @@ function handleEmojiSelect(emoji, context) {
 /** Навесить обработчики интерфейса этого модуля. */
 export function initComposer() {
   // --- Панель чата ---
+  applyComposerLimits();
   Emoji.init({ onSelect: handleEmojiSelect });
 
   dom.emojiBtn.addEventListener('click', () => {
@@ -398,6 +435,7 @@ export function initComposer() {
   });
   dom.messageInput.addEventListener('input', () => {
     autoGrowComposer();
+    updateComposerCounter();
     if (dom.messageInput.value.trim()) notifyTyping();
     if (!state.composerMode) saveDraft(state.activeChatId, dom.messageInput.value);
   });

@@ -1,4 +1,4 @@
-import * as Invites from '../services/invites.js?v=26.12.02.04';
+import * as Invites from '../services/invites.js?v=26.12.02.05';
 
 /**
  * Общее состояние приложения
@@ -53,6 +53,10 @@ export const state = {
   settingsLoaded: false,    // /user_settings/$uid уже прочитан
   devPromoChat: null,       // данные канала @dev для промо-строки вверху списка
 
+  // Общие лимиты приложения и антиспам
+  appConfig: null,          // /app_config (последний снимок)
+  rateLimits: {},           // /rate_limits/$uid — мои метки антиспама
+
   // Супер-админ (тестовые права) и баны
   rootAdmins: new Set(),    // uid из /root_admins
   usernameAliases: new Map(), // $name -> { type, target, at, by } из /username_aliases
@@ -88,6 +92,8 @@ export const state = {
     userSettings: null,     // /user_settings/$uid
     devPromo: null,         // /chats/$devChannelId — данные промо-канала @dev
     presence: null,         // .info/connected
+    appConfig: null,        // /app_config
+    rateLimits: null,       // /rate_limits/$uid
     myBan: null,            // /banned_users/$uid
     myDeleted: null,        // /deleted_users/$uid
     bans: null,             // /banned_users

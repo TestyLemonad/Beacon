@@ -1,10 +1,10 @@
-import * as Chat from '../services/chat.js?v=26.12.02.04';
-import { buildChatListItem, sortedChats, visibleChats } from './chat-list.js?v=26.12.02.04';
-import { openChannelPreview, openChannelReadOnly, selectChat } from './chat-view.js?v=26.12.02.04';
-import { dom } from './dom.js?v=26.12.02.04';
-import { CHAT_TYPE_ICONS, applyChatAvatar, applyProfileAvatar, buildNameWithStatus, buildUserNameWithStatus, chatStatusFor, getChatTitle, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.04';
-import { deepLink, state } from './state.js?v=26.12.02.04';
-import { createEl, formatListTime, plural, toast } from './utils.js?v=26.12.02.04';
+import * as Chat from '../services/chat.js?v=26.12.02.05';
+import { buildChatListItem, sortedChats, visibleChats } from './chat-list.js?v=26.12.02.05';
+import { openChannelPreview, openChannelReadOnly, selectChat } from './chat-view.js?v=26.12.02.05';
+import { dom } from './dom.js?v=26.12.02.05';
+import { CHAT_TYPE_ICONS, applyChatAvatar, applyProfileAvatar, buildNameWithStatus, buildUserNameWithStatus, chatStatusFor, getChatTitle, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.02.05';
+import { deepLink, state } from './state.js?v=26.12.02.05';
+import { createEl, formatListTime, plural, toast } from './utils.js?v=26.12.02.05';
 
 /**
  * Поиск: пользователи по @юзернейму, каналы, свои чаты и сообщения
@@ -414,7 +414,11 @@ export function renderSearchResults() {
   const onlyShortQuery = String(query).trim().length < 2 && !hasPrefix;
   if (!dom.searchResults.children.length || onlyShortQuery) {
     const empty = createEl('p', 'search-empty');
-    empty.innerHTML = 'Ничего не найдено.<br />Поиск идёт по @юзернеймам и по тексту последних сообщений.';
+    empty.append(
+      'Ничего не найдено.',
+      document.createElement('br'),
+      'Поиск идёт по @юзернеймам и по тексту последних сообщений.',
+    );
     dom.searchResults.append(empty);
   }
 }

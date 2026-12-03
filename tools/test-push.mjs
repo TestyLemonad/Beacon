@@ -102,8 +102,10 @@ console.log('PASS: worker activation and notification copy regression');
 // CloudPub API paths must not contain a double slash if the configured base has a trailing slash.
 const apiConfigSource = await readFile('push-config.js', 'utf8');
 const apiConfig = await import(`data:text/javascript;base64,${Buffer.from(apiConfigSource).toString('base64')}`);
-assert.equal(apiConfig.apiUrl('/api/media-policy'), `${apiConfig.apiBaseUrl}/api/media-policy`);
-assert.equal(apiConfig.apiUrl('///api/presign-upload'), `${apiConfig.apiBaseUrl}/api/presign-upload`);
+// apiUrl() strips the trailing slash of the base and the leading slashes of the path.
+const apiBase = apiConfig.apiBaseUrl.replace(/\/+$/, '');
+assert.equal(apiConfig.apiUrl('/api/media-policy'), `${apiBase}/api/media-policy`);
+assert.equal(apiConfig.apiUrl('///api/presign-upload'), `${apiBase}/api/presign-upload`);
 assert.ok(!apiConfig.apiUrl('/api/notify').includes('//api/'));
 assert.ok(!apiConfig.apiBaseUrl.includes('tuna.free'));
 assert.ok(!apiConfig.apiBaseUrl.includes('noble-salmon-9304'));
@@ -138,3 +140,32 @@ assert.ok(backendSource.includes('header::AUTHORIZATION'));
 assert.ok(backendSource.includes('header::CONTENT_TYPE'));
 assert.ok(backendSource.includes('http://localhost:8000'));
 console.log('PASS: backend CORS is standard and Tuna compatibility hooks are gone');
+
+// Username sign-in: the email is resolved by the API and is not readable in the database.
+const authSource = await readFile('services/auth.js', 'utf8');
+assert.ok(authSource.includes('apiUrl(`/api/login-email?username=${encodeURIComponent(username)}`)'));
+assert.ok(backendSource.includes('.route("/api/login-email", get(login_email))'));
+assert.ok(backendSource.includes('header::CACHE_CONTROL'));
+assert.ok(backendSource.includes('valid_username'));
+const databaseRules = JSON.parse(await readFile('RTDB-rules.json', 'utf8')).rules;
+assert.ok(!JSON.stringify(databaseRules.login_index).includes('email'), 'login_index must not store email');
+assert.ok(!JSON.stringify(databaseRules.usernames).includes('email'), 'usernames must not store email');
+assert.ok(JSON.stringify(databaseRules.user_emails).includes('auth.token.email'));
+assert.equal(databaseRules.users.$uid.email['.validate'], '!newData.exists()');
+const template = JSON.parse(await readFile('structure-template.json', 'utf8'));
+assert.ok(!JSON.stringify(template.login_index).includes('email'), 'template login_index must not store email');
+assert.ok(!JSON.stringify(template.users).includes('"email"'), 'template users must not store email');
+console.log('PASS: username sign-in goes through /api/login-email; email is not in public indexes');
+
+// App limits live in /app_config and are enforced by the rules and the client.
+for (const field of ['maxMessageLength', 'maxCommentLength', 'messageCooldownMs', 'commentCooldownMs', 'maxChatsPerUser', 'maxMarkdownImages', 'maxReactionsPerMessage', 'maxPollOptions', 'antiSpamEnabled']) {
+  assert.ok(JSON.stringify(databaseRules.app_config).includes(field), `app_config rules must cover ${field}`);
+  assert.ok(JSON.stringify(template.app_config).includes(field), `app_config template must cover ${field}`);
+}
+const chatSource = await readFile('services/chat.js', 'utf8');
+assert.ok(chatSource.includes('export const APP_CONFIG_DEFAULTS'));
+assert.ok(chatSource.includes('export function getAppConfig()'));
+assert.ok(chatSource.includes('export async function saveAppConfig'));
+assert.ok(JSON.stringify(databaseRules.rate_limits).includes('lastMessageAt'));
+assert.ok(JSON.stringify(databaseRules.rate_limits).includes('createdChatsCount'));
+console.log('PASS: app_config and rate_limits are present in rules, template and client');

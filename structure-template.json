@@ -1,4 +1,28 @@
 {
+  "app_config": {
+    "maxMessageLength": 4000,
+    "maxCommentLength": 1500,
+    "messageCooldownMs": 1000,
+    "commentCooldownMs": 1500,
+    "maxChatsPerUser": 200,
+    "maxMarkdownImages": 3,
+    "maxReactionsPerMessage": 15,
+    "maxPollOptions": 10,
+    "antiSpamEnabled": true
+  },
+
+  "rate_limits": {
+    "user1_id": {
+      "lastMessageAt": 1728723605123,
+      "lastCommentAt": 1728724100456,
+      "createdChatsCount": 4
+    },
+    "user2_id": {
+      "lastMessageAt": 1728723660789,
+      "createdChatsCount": 1
+    }
+  },
+
   "fcmTokens": {
     "user1_id": {
       "sha256_token_hex": {
@@ -25,7 +49,6 @@
         "size": 120
       },
       "bio": "Держу свет включённым, чтобы корабли не сбивались с пути",
-      "email": "smotritel@mayak.ru",
       "createdAt": 1728723605
     },
     "user2_id": {
@@ -39,7 +62,6 @@
         "bg1": "#61afef",
         "size": 100
       },
-      "email": "faros@mayak.ru",
       "createdAt": 1728723605
     },
     "user4_id": {
@@ -49,20 +71,25 @@
     }
   },
 
+  "user_emails": {
+    "user1_id": {
+      "email": "smotritel@mayak.ru",
+      "updatedAt": 1728723605
+    },
+    "user2_id": {
+      "email": "faros@mayak.ru",
+      "updatedAt": 1728723605
+    }
+  },
+
   "usernames": {
     "smotritel_mayaka": "user1_id",
     "faros_far": "user2_id"
   },
 
   "login_index": {
-    "smotritel_mayaka": {
-      "uid": "user1_id",
-      "email": "smotritel@mayak.ru"
-    },
-    "faros_far": {
-      "uid": "user2_id",
-      "email": "faros@mayak.ru"
-    }
+    "smotritel_mayaka": { "uid": "user1_id" },
+    "faros_far": { "uid": "user2_id" }
   },
 
   "reserved_usernames": {
@@ -302,7 +329,7 @@
         "timestamp": 1728724200,
         "poll": {
           "question": "Куда светить сегодня?",
-          "multiple": false,
+          "multiple": true,
           "options": [
             { "id": "o1", "text": "На северный фарватер" },
             { "id": "o2", "text": "На южную отмель" }
@@ -537,6 +564,7 @@
       "status": "accepted",
       "createdAt": 1728724700,
       "acceptedAt": 1728724705,
+      "endedAt": 1728724900,
       "offer": {
         "type": "offer",
         "sdp": "v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\n...",

@@ -1,15 +1,15 @@
-import { closeTargetAdmin } from './admin-target.js?v=26.12.02.04';
-import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.02.04';
-import { closeChatCtxMenu } from './chat-list-menu.js?v=26.12.02.04';
-import { closeArchiveModal, closeDevPromoModal } from './chat-list.js?v=26.12.02.04';
-import { closeChatMenu } from './chat-menu.js?v=26.12.02.04';
-import { closeSettingsModal } from './chat-settings.js?v=26.12.02.04';
-import { dom } from './dom.js?v=26.12.02.04';
-import { closeCommentsModal, closePollModal, closeStatsModal } from './extras.js?v=26.12.02.04';
-import { closeDeleteChoice, closeForwardModal, closeMsgMenu, stopTextSelection } from './message-menu.js?v=26.12.02.04';
-import { closeModal } from './new-chat.js?v=26.12.02.04';
-import { closePrefsModal, closeSessionsModal, closeTopPrefsPage } from './prefs.js?v=26.12.02.04';
-import { closeProfileModal } from './profile-modal.js?v=26.12.02.04';
+import { closeTargetAdmin } from './admin-target.js?v=26.12.02.05';
+import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.02.05';
+import { closeChatCtxMenu } from './chat-list-menu.js?v=26.12.02.05';
+import { closeArchiveModal, closeDevPromoModal } from './chat-list.js?v=26.12.02.05';
+import { closeChatMenu } from './chat-menu.js?v=26.12.02.05';
+import { closeSettingsModal } from './chat-settings.js?v=26.12.02.05';
+import { dom } from './dom.js?v=26.12.02.05';
+import { closeCommentsModal, closePollModal, closeStatsModal } from './extras.js?v=26.12.02.05';
+import { closeDeleteChoice, closeForwardModal, closeMsgMenu, stopTextSelection } from './message-menu.js?v=26.12.02.05';
+import { closeModal } from './new-chat.js?v=26.12.02.05';
+import { closePrefsModal, closeSessionsModal, closeTopPrefsPage } from './prefs.js?v=26.12.02.05';
+import { closeProfileModal } from './profile-modal.js?v=26.12.02.05';
 
 /**
  * Глобальные горячие клавиши, Escape и запрет масштабирования
