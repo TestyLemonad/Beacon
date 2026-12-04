@@ -1,6 +1,6 @@
-import MarkdownIt from '../vendor/markdown-it-15.0.3.esm.min.js?v=26.12.02.04';
-import markdownItFootnote from '../vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.02.04';
-import DOMPurify from '../vendor/dompurify-3.5.0.es.js?v=26.12.02.04';
+import MarkdownIt from '../vendor/markdown-it-15.0.3.esm.min.js?v=26.12.02.05';
+import markdownItFootnote from '../vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.02.05';
+import DOMPurify from '../vendor/dompurify-3.5.0.es.js?v=26.12.02.05';
 
 /**
  * Рендер Markdown в сообщениях.
@@ -42,6 +42,22 @@ const SANITIZE_OPTIONS = {
 };
 
 const MENTION_REGEX = /[@#][A-Za-z0-9_А-Яа-яЁё]{2,32}/g;
+// Верхняя граница числа картинок в одном сообщении (см. app_config в базе).
+const MAX_MARKDOWN_IMAGES_DEFAULT = 3;
+let maxMarkdownImages = MAX_MARKDOWN_IMAGES_DEFAULT;
+
+/**
+ * Задать лимит картинок на сообщение (из /app_config.maxMarkdownImages).
+ * @param {number} value
+ */
+export function setMarkdownImageLimit(value) {
+  const limit = Number(value);
+  if (!Number.isFinite(limit) || limit < 0) return;
+  maxMarkdownImages = Math.floor(limit);
+}
+// Глубина вложенных цитат: дальше разметка перестаёт читаться и только
+// нагружает рендер, поэтому лишние уровни схлопываем до текста.
+const MAX_QUOTE_DEPTH = 3;
 const URL_CONTROL_REGEX = /[\u0000-\u0020\u007f\\]/;
 const HTTP_URL_REGEX = /^https?:\/\/[^/?#\\\s]+(?:[/?#][^\\\s]*)?$/i;
 const MAILTO_URL_REGEX = /^mailto:[^\s<>"'`]+$/i;
@@ -445,6 +461,21 @@ function secureRenderedLinks(root) {
       link.append(image);
     }
   }
+
+  // Лимит на число картинок в одном сообщении: каждая картинка — это запрос
+  // к внешнему хосту, поэтому сотня картинок в одном сообщении недопустима.
+  // Лишние заменяем ссылкой, чтобы текст сообщения оставался доступным.
+  const images = Array.from(root.querySelectorAll('img'));
+  if (images.length > maxMarkdownImages) {
+    const fallback = document.createElement('span');
+    fallback.className = 'markdown-image-blocked';
+    fallback.textContent = `Слишком много изображений: показаны первые ${maxMarkdownImages}`;
+    images[maxMarkdownImages].replaceWith(fallback);
+    for (const image of images.slice(maxMarkdownImages + 1)) {
+      const link = image.closest('a') || image;
+      link.remove();
+    }
+  }
 }
 
 /** Заменить обычные @упоминания и #хэштеги на безопасные UI-кнопки. */
@@ -494,6 +525,27 @@ function decorateMentions(root, onMention) {
   }
 }
 
+/**
+ * Схлопнуть цитаты глубже MAX_QUOTE_DEPTH.
+ *
+ * Обходим от самых глубоких к внешним: разметка внутренних уровней уже
+ * упрощена, поэтому внешний уровень можно безопасно развернуть.
+ */
+function limitQuoteDepth(root) {
+  const quotes = Array.from(root.querySelectorAll('blockquote')).reverse();
+  for (const quote of quotes) {
+    let depth = 0;
+    for (let parent = quote.parentElement; parent; parent = parent.parentElement) {
+      if (parent.tagName === 'BLOCKQUOTE') depth += 1;
+    }
+    if (depth < MAX_QUOTE_DEPTH) continue;
+    const marker = document.createElement('span');
+    marker.className = 'markdown-quote-flattened';
+    marker.textContent = '…';
+    quote.replaceWith(marker, ...quote.childNodes);
+  }
+}
+
 /** Последовательный ID делает якоря сносок уникальными между сообщениями. */
 let markdownRenderSequence = 0;
 
@@ -533,6 +585,7 @@ export function renderMessageMarkdown(value, onMention) {
   }
 
   body.append(fragment);
+  limitQuoteDepth(body);
   secureRenderedLinks(body);
   decorateMentions(body, onMention);
   return body;

@@ -37,7 +37,7 @@ import {
   onDisconnect,
   serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { db } from '../firebase-config.js?v=26.12.02.04';
+import { db } from '../firebase-config.js?v=26.12.02.05';
 
 /** Типы звонка. */
 export const CALL_TYPE_AUDIO = 'audio';
@@ -237,12 +237,21 @@ export function subscribeToCandidates(callId, side, onCandidate, onError = null)
   );
 }
 
-/** Отправить свой ICE-кандидат. */
+/**
+ * Отправить свой ICE-кандидат.
+ * В правилах базы у кандидата допустимы только строковые поля и числовой
+ * sdpMLineIndex, поэтому пустые (null) поля не отправляем: иначе запись
+ * будет отклонена и кандидат потеряется.
+ */
 export async function sendCandidate(callId, side, candidate) {
   if (!callId || !candidate) return;
   const path = side === 'callerCandidates' ? 'callerCandidates' : 'calleeCandidates';
-  const payload = typeof candidate.toJSON === 'function' ? candidate.toJSON() : candidate;
-  if (!payload?.candidate) return;
+  const raw = typeof candidate.toJSON === 'function' ? candidate.toJSON() : candidate;
+  if (typeof raw?.candidate !== 'string' || !raw.candidate) return;
+  const payload = { candidate: raw.candidate };
+  if (typeof raw.sdpMid === 'string' && raw.sdpMid) payload.sdpMid = raw.sdpMid;
+  if (Number.isInteger(raw.sdpMLineIndex) && raw.sdpMLineIndex >= 0) payload.sdpMLineIndex = raw.sdpMLineIndex;
+  if (typeof raw.usernameFragment === 'string' && raw.usernameFragment) payload.usernameFragment = raw.usernameFragment;
   await push(ref(db, `calls/${callId}/${path}`), payload);
 }
 

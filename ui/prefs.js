@@ -1,22 +1,22 @@
-import * as Auth from '../services/auth.js?v=26.12.02.04';
-import * as Chat from '../services/chat.js?v=26.12.02.04';
-import * as ColorPicker from '../color-picker.js?v=26.12.02.04';
-import * as Sessions from '../services/sessions.js?v=26.12.02.04';
-import { closeTargetAdmin, refreshReservedNameCache, refreshUsernameAdminBlocks } from './admin-target.js?v=26.12.02.04';
-import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.02.04';
-import { logoutCurrentUser, passwordResetError } from './auth-screen.js?v=26.12.02.04';
-import { archivedChats } from './chat-list-menu.js?v=26.12.02.04';
-import { renderChatList } from './chat-list.js?v=26.12.02.04';
-import { renderMainPanel } from './chat-view.js?v=26.12.02.04';
-import { dom } from './dom.js?v=26.12.02.04';
-import { myNotificationSettings, notificationsSupported, renderNotificationSettings, requestNotificationPermission, saveNotificationSetting, sendTestNotification } from './notifications.js?v=26.12.02.04';
-import { openProfileModal } from './profile-modal.js?v=26.12.02.04';
-import { adminRightsOn, createIcon, getProfileName } from './profile-view.js?v=26.12.02.04';
-import { renderSearchResults } from './search.js?v=26.12.02.04';
-import { state } from './state.js?v=26.12.02.04';
-import { currentStatsAutoSettings, refreshStatsAuto } from './stats-auto.js?v=26.12.02.04';
-import { resetStatusForm } from './status-admin.js?v=26.12.02.04';
-import { buildVersion, createEl, formatDayLabel, formatLastSeen, formatTime, toast } from './utils.js?v=26.12.02.04';
+import * as Auth from '../services/auth.js?v=26.12.02.05';
+import * as Chat from '../services/chat.js?v=26.12.02.05';
+import * as ColorPicker from '../color-picker.js?v=26.12.02.05';
+import * as Sessions from '../services/sessions.js?v=26.12.02.05';
+import { closeTargetAdmin, refreshReservedNameCache, refreshUsernameAdminBlocks } from './admin-target.js?v=26.12.02.05';
+import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.02.05';
+import { logoutCurrentUser, passwordResetError } from './auth-screen.js?v=26.12.02.05';
+import { archivedChats } from './chat-list-menu.js?v=26.12.02.05';
+import { renderChatList } from './chat-list.js?v=26.12.02.05';
+import { renderMainPanel } from './chat-view.js?v=26.12.02.05';
+import { dom } from './dom.js?v=26.12.02.05';
+import { myNotificationSettings, notificationsSupported, renderNotificationSettings, requestNotificationPermission, saveNotificationSetting, sendTestNotification } from './notifications.js?v=26.12.02.05';
+import { openProfileModal } from './profile-modal.js?v=26.12.02.05';
+import { adminRightsOn, createIcon, getProfileName } from './profile-view.js?v=26.12.02.05';
+import { renderSearchResults } from './search.js?v=26.12.02.05';
+import { state } from './state.js?v=26.12.02.05';
+import { currentStatsAutoSettings, refreshStatsAuto } from './stats-auto.js?v=26.12.02.05';
+import { resetStatusForm } from './status-admin.js?v=26.12.02.05';
+import { buildVersion, createEl, formatDayLabel, formatLastSeen, formatTime, toast } from './utils.js?v=26.12.02.05';
 
 /**
  * Настройки пользователя, безопасность, сессии и удаление аккаунта
@@ -131,6 +131,7 @@ export function renderPrefsModal() {
   dom.prefsStatsAutoMinutes.value = String(statsAuto.minutes);
   dom.prefsStatsAutoMinutes.disabled = !statsAuto.enabled;
 
+  renderAppLimits();
   dom.prefsDeleteUserError.classList.add('hidden');
   if (!adminOn) {
     ColorPicker.closeColorPicker();
@@ -471,6 +472,67 @@ function showDeleteUserError(message) {
   dom.prefsDeleteUserError.classList.remove('hidden');
 }
 
+/* ============================================================
+ *  Лимиты и антиспам (/app_config) — только супер-администратор
+ * ============================================================ */
+
+/** Поля формы ↔ ключи /app_config. */
+const APP_LIMIT_FIELDS = [
+  ['maxMessageLength', 'prefsLimitMessage'],
+  ['maxCommentLength', 'prefsLimitComment'],
+  ['messageCooldownMs', 'prefsLimitMessageCooldown'],
+  ['commentCooldownMs', 'prefsLimitCommentCooldown'],
+  ['maxChatsPerUser', 'prefsLimitChats'],
+  ['maxMarkdownImages', 'prefsLimitImages'],
+  ['maxReactionsPerMessage', 'prefsLimitReactions'],
+  ['maxPollOptions', 'prefsLimitPoll'],
+];
+
+/** Заполнить форму лимитов текущими значениями /app_config. */
+function renderAppLimits(config = Chat.getAppConfig()) {
+  for (const [key, domKey] of APP_LIMIT_FIELDS) {
+    const input = dom[domKey];
+    if (input) input.value = String(config[key]);
+  }
+  if (dom.prefsLimitAntispam) dom.prefsLimitAntispam.checked = config.antiSpamEnabled !== false;
+  dom.prefsLimitError.classList.add('hidden');
+}
+
+/** Считать форму лимитов в объект /app_config. */
+function readAppLimits() {
+  const patch = {};
+  for (const [key, domKey] of APP_LIMIT_FIELDS) {
+    patch[key] = Number(dom[domKey].value);
+  }
+  patch.antiSpamEnabled = dom.prefsLimitAntispam.checked;
+  return patch;
+}
+
+/** Сохранить лимиты: значения зажимаются в границы правил БД. */
+async function saveAppLimitsClick() {
+  if (!state.user || !adminRightsOn()) return;
+  dom.prefsLimitError.classList.add('hidden');
+  dom.prefsLimitSave.disabled = true;
+  try {
+    const next = await Chat.saveAppConfig(readAppLimits());
+    state.appConfig = next;
+    renderAppLimits(next);
+    toast('Лимиты сохранены', 'success');
+  } catch (error) {
+    console.error(error);
+    dom.prefsLimitError.textContent = 'Не удалось сохранить лимиты. Проверьте, что правила базы обновлены.';
+    dom.prefsLimitError.classList.remove('hidden');
+  } finally {
+    dom.prefsLimitSave.disabled = false;
+  }
+}
+
+/** Вернуть значения по умолчанию (запись в базу — отдельной кнопкой). */
+function resetAppLimitsClick() {
+  renderAppLimits(Chat.APP_CONFIG_DEFAULTS);
+  toast('Показаны значения по умолчанию — нажмите «Сохранить лимиты»');
+}
+
 /** Удалить собственный аккаунт: стереть данные, затем удалить вход Firebase. */
 async function deleteMyAccountClick() {
   if (!state.user || state.accountDeletionInProgress) return;
@@ -746,5 +808,9 @@ export function initPrefs() {
   dom.prefsStatsAutoMinutes.addEventListener('change', () => {
     saveStatsAutoSettings({ minutes: dom.prefsStatsAutoMinutes.value }, { silent: true });
   });
+
+  // --- Лимиты и антиспам (/app_config) ---
+  dom.prefsLimitSave.addEventListener('click', saveAppLimitsClick);
+  dom.prefsLimitReset.addEventListener('click', resetAppLimitsClick);
 }
 

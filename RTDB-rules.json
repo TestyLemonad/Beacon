@@ -1,13 +1,67 @@
 {
   "rules": {
     ".read": false,
-    ".write": false,
     ".validate": "auth == null || (!root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true)",
-
+    ".write": false,
+    "app_config": {
+      ".read": "auth != null",
+      ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && root.child('root_admins').child(auth.uid).val() === true",
+      "maxMessageLength": {
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 1 && newData.val() <= 4000)"
+      },
+      "maxCommentLength": {
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 1 && newData.val() <= 1500)"
+      },
+      "messageCooldownMs": {
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= 60000)"
+      },
+      "commentCooldownMs": {
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= 60000)"
+      },
+      "maxChatsPerUser": {
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000)"
+      },
+      "maxMarkdownImages": {
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= 20)"
+      },
+      "maxReactionsPerMessage": {
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 1 && newData.val() <= 50)"
+      },
+      "maxPollOptions": {
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 2 && newData.val() <= 10)"
+      },
+      "antiSpamEnabled": {
+        ".validate": "!newData.exists() || newData.isBoolean()"
+      },
+      "$other": {
+        ".validate": false
+      }
+    },
+    "rate_limits": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && !newData.exists() && (root.child('root_admins').child(auth.uid).val() === true || (auth.uid === $uid && newData.parent().parent().child('deleted_users').child(auth.uid).val() === true))",
+        "lastMessageAt": {
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && auth.uid === $uid && (newData.val() === now || (!newData.exists() && (!newData.parent().exists() || root.child('root_admins').child(auth.uid).val() === true)))",
+          ".validate": "newData.exists() ? newData.val() === now : !newData.parent().exists()"
+        },
+        "lastCommentAt": {
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && auth.uid === $uid && (newData.val() === now || (!newData.exists() && (!newData.parent().exists() || root.child('root_admins').child(auth.uid).val() === true)))",
+          ".validate": "newData.exists() ? newData.val() === now : !newData.parent().exists()"
+        },
+        "createdChatsCount": {
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && auth.uid === $uid && (newData.val() === (data.exists() ? data.val() + 1 : 1) || (!newData.exists() && (!newData.parent().exists() || root.child('root_admins').child(auth.uid).val() === true)))",
+          ".validate": "newData.exists() ? (newData.isNumber() && newData.val() === (data.exists() ? data.val() + 1 : 1)) : !newData.parent().exists()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "fcmTokens": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
-        ".write": "auth != null && auth.uid === $uid && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true",
+        ".write": "auth != null && ((auth.uid === $uid && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true) || (root.child('root_admins').child(auth.uid).val() === true && !newData.exists()))",
         "$tokenKey": {
           ".validate": "newData.hasChildren(['token', 'platform', 'updatedAt', 'focused', 'chatId'])",
           "token": {
@@ -31,268 +85,536 @@
         }
       }
     },
-
     "users": {
       ".read": "auth != null",
       "$uid": {
         ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((auth.uid === $uid && (data.exists() || root.child('user_invites').child($uid).exists())) || (root.child('root_admins').child(auth.uid).val() === true && !root.child('root_admins').child($uid).exists()))",
         "username": {
-          ".validate": "!newData.exists() || (newData.isString() && (root.child('root_admins').child(auth.uid).val() === true || newData.val() === data.val() || (!root.child('reserved_usernames').child(newData.val()).exists() && !root.child('username_aliases').child(newData.val()).exists())))"
+          ".validate": "!newData.exists() || (newData.isString() && (root.child('root_admins').child(auth.uid).val() === true || newData.val() === data.val() || (newData.val().length >= 3 && newData.val().length <= 32 && newData.val().matches(/^[a-z0-9_]+$/) && !root.child('reserved_usernames').child(newData.val()).exists() && !root.child('username_aliases').child(newData.val()).exists())))"
         },
         "firstName": {
-          ".validate": "!newData.exists() || newData.isString()"
+          ".validate": "!newData.exists() || (newData.isString() && (newData.val() === data.val() || newData.val().length <= 64))"
         },
         "lastName": {
-          ".validate": "!newData.exists() || newData.isString()"
+          ".validate": "!newData.exists() || (newData.isString() && (newData.val() === data.val() || newData.val().length <= 64))"
         },
         "bio": {
-          ".validate": "!newData.exists() || newData.isString()"
+          ".validate": "!newData.exists() || (newData.isString() && (newData.val() === data.val() || newData.val().length <= 500))"
         },
         "deleted": {
           ".validate": "!newData.exists() || newData.isBoolean()"
+        },
+        "email": {
+          ".validate": "!newData.exists()"
+        },
+        "createdAt": {
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+        },
+        "avatar": {
+          ".validate": "!newData.exists() || (newData.hasChildren(['kind', 'value', 'bgType', 'bg1', 'size']) && (newData.child('kind').val() === 'emoji' || newData.child('kind').val() === 'letter') && newData.child('value').isString() && newData.child('value').val().length >= 1 && newData.child('value').val().length <= 24 && (newData.child('bgType').val() === 'solid' || newData.child('bgType').val() === 'gradient') && newData.child('bg1').isString() && newData.child('bg1').val().matches(/^#[0-9a-f]{6}$/) && newData.child('size').isNumber() && newData.child('size').val() >= 50 && newData.child('size').val() <= 200 && (!newData.child('bg2').exists() || (newData.child('bg2').isString() && newData.child('bg2').val().matches(/^#[0-9a-f]{6}$/))))",
+          "kind": {
+            ".validate": "!newData.exists() || newData.val() === 'emoji' || newData.val() === 'letter'"
+          },
+          "value": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 24)"
+          },
+          "bgType": {
+            ".validate": "!newData.exists() || newData.val() === 'solid' || newData.val() === 'gradient'"
+          },
+          "bg1": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().matches(/^#[0-9a-f]{6}$/))"
+          },
+          "bg2": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().matches(/^#[0-9a-f]{6}$/))"
+          },
+          "size": {
+            ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 50 && newData.val() <= 200)"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "$other": {
+          ".validate": false
         }
       }
     },
-
+    "user_emails": {
+      ".read": "auth != null && root.child('root_admins').child(auth.uid).val() === true",
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
+        ".validate": "!newData.exists() || (newData.hasChildren(['email']) && (auth.uid !== $uid || newData.child('email').val().toLowerCase() === auth.token.email.toLowerCase()))",
+        "email": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 3 && newData.val().length <= 320)"
+        },
+        "updatedAt": {
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "usernames": {
       ".read": "auth != null",
       "$name": {
         ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!data.exists() && newData.val() === auth.uid && !root.child('reserved_usernames').child($name).exists() && !root.child('username_aliases').child($name).exists()) || (data.val() === auth.uid && (!newData.exists() || newData.val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
-        ".validate": "!newData.exists() || newData.isString()"
+        ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 128 && $name.matches(/^[a-z0-9_]{3,32}$/))"
       }
     },
-
+    "login_index": {
+      "$name": {
+        ".read": "auth != null && (data.child('uid').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)",
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((newData.exists() && newData.child('uid').val() === auth.uid && root.child('usernames').child($name).val() === auth.uid) || (!newData.exists() && (!data.exists() || data.child('uid').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
+        ".validate": "!newData.exists() || (newData.hasChildren(['uid']) && newData.child('uid').isString() && newData.child('uid').val().length >= 1 && newData.child('uid').val().length <= 128)",
+        "uid": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "reserved_usernames": {
       ".read": "auth != null",
       ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true)",
       "$name": {
-        ".validate": "!newData.exists() || (newData.hasChildren(['at', 'by']) && newData.child('at').isNumber() && newData.child('by').isString())"
+        ".validate": "!newData.exists() || (newData.hasChildren(['at', 'by']) && newData.child('at').isNumber() && newData.child('at').val() >= 0 && newData.child('by').isString() && newData.child('by').val().length <= 128)",
+        "at": {
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+        },
+        "by": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     },
-
     "username_aliases": {
       ".read": "auth != null",
       "$name": {
         ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((root.child('root_admins').child(auth.uid).val() === true && (!newData.exists() || (!root.child('reserved_usernames').child($name).exists() && !root.child('usernames').child($name).exists() && !root.child('channel_usernames').child($name).exists() && !root.child('group_usernames').child($name).exists()))) || (!newData.exists() && data.exists() && ((data.child('type').val() === 'user' && data.child('target').val() === auth.uid) || ((data.child('type').val() === 'channel' || data.child('type').val() === 'group') && root.child('chats').child(data.child('target').val()).child('owner').val() === auth.uid))))",
-        ".validate": "!newData.exists() || (newData.hasChildren(['type', 'target', 'at', 'by']) && newData.child('type').isString() && newData.child('target').isString() && newData.child('at').isNumber() && newData.child('by').isString())",
+        ".validate": "!newData.exists() || (newData.hasChildren(['type', 'target', 'at', 'by']) && $name.matches(/^[a-z0-9_]{3,32}$/) && newData.child('type').isString() && newData.child('target').isString() && newData.child('target').val().length <= 128 && newData.child('at').isNumber() && newData.child('at').val() >= 0 && newData.child('by').isString() && newData.child('by').val().length <= 128)",
         "type": {
           ".validate": "!newData.exists() || newData.val() === 'user' || newData.val() === 'channel' || newData.val() === 'group'"
         },
         "target": {
-          ".validate": "!newData.exists() || newData.isString()"
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
         },
         "at": {
-          ".validate": "!newData.exists() || newData.isNumber()"
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
         },
         "by": {
-          ".validate": "!newData.exists() || newData.isString()"
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+        },
+        "$other": {
+          ".validate": false
         }
       }
     },
-
-    "login_index": {
-      "$name": {
-        ".read": true,
-        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((newData.exists() && newData.child('uid').val() === auth.uid && newData.child('email').val() === auth.token.email && root.child('usernames').child($name).val() === auth.uid) || (!newData.exists() && (!data.exists() || data.child('uid').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
-        ".validate": "!newData.exists() || (newData.hasChildren(['uid', 'email']) && newData.child('uid').isString() && newData.child('email').isString())"
-      }
-    },
-
     "sessions": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
         ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || (root.child('root_admins').child(auth.uid).val() === true && !newData.exists()))",
         "$sessionId": {
           "createdAt": {
-            ".validate": "!newData.exists() || newData.isNumber()"
+            ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
           },
           "lastActive": {
-            ".validate": "!newData.exists() || newData.isNumber()"
+            ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
           },
           "label": {
-            ".validate": "!newData.exists() || newData.isString()"
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 100)"
           },
           "userAgent": {
-            ".validate": "!newData.exists() || newData.isString()"
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 400)"
           },
           "platform": {
-            ".validate": "!newData.exists() || newData.isString()"
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 80)"
           },
           "mobile": {
             ".validate": "!newData.exists() || newData.isBoolean()"
           },
           "revokedAt": {
-            ".validate": "!newData.exists() || newData.isNumber()"
+            ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+          },
+          "$other": {
+            ".validate": false
           }
         }
       }
     },
-
+    "user_blocks": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
+        "$blockedUid": {
+          ".validate": "!newData.exists() || newData.val() === true"
+        }
+      }
+    },
+    "chats": {
+      ".read": "auth != null && root.child('root_admins').child(auth.uid).val() === true",
+      "$chatId": {
+        ".read": "auth != null && (!data.exists() || data.child('type').val() === 'channel' || (data.child('type').val() === 'group' && data.child('groupType').val() === 'public') || data.child('users').child(auth.uid).val() === true || data.child('admins').child(auth.uid).val() === true || data.child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)",
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!data.exists() && newData.exists() && (newData.child('owner').val() === auth.uid || newData.child('users').child(auth.uid).val() === true) && (!root.child('rate_limits').child(auth.uid).child('createdChatsCount').exists() || root.child('rate_limits').child(auth.uid).child('createdChatsCount').val() < (root.child('app_config').child('maxChatsPerUser').isNumber() ? root.child('app_config').child('maxChatsPerUser').val() : 200)) && newData.parent().parent().child('rate_limits').child(auth.uid).child('createdChatsCount').val() === (root.child('rate_limits').child(auth.uid).child('createdChatsCount').exists() ? root.child('rate_limits').child(auth.uid).child('createdChatsCount').val() + 1 : 1)) || (data.exists() && !newData.exists() && (data.child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)) || (data.exists() && newData.exists() && root.child('root_admins').child(auth.uid).val() === true))",
+        "title": {
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true || (root.child('chats').child($chatId).child('type').val() === 'group' && root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true))",
+          ".validate": "!newData.exists() || (newData.isString() && (newData.val() === data.val() || newData.val().length <= 100))"
+        },
+        "description": {
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true || (root.child('chats').child($chatId).child('type').val() === 'group' && root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true))",
+          ".validate": "!newData.exists() || (newData.isString() && (newData.val() === data.val() || newData.val().length <= 1000))"
+        },
+        "username": {
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)",
+          ".validate": "!newData.exists() || (newData.isString() && (newData.val() === data.val() || (newData.val().length >= 3 && newData.val().length <= 32 && newData.val().matches(/^[a-z0-9_]+$/))))"
+        },
+        "groupType": {
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)",
+          ".validate": "!newData.exists() || newData.val() === 'private' || newData.val() === 'public'"
+        },
+        "avatar": {
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true || (root.child('chats').child($chatId).child('type').val() === 'group' && root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true))",
+          ".validate": "!newData.exists() || (newData.hasChildren(['kind', 'value', 'bgType', 'bg1', 'size']) && (newData.child('kind').val() === 'emoji' || newData.child('kind').val() === 'letter') && newData.child('value').isString() && newData.child('value').val().length >= 1 && newData.child('value').val().length <= 24 && (newData.child('bgType').val() === 'solid' || newData.child('bgType').val() === 'gradient') && newData.child('bg1').isString() && newData.child('bg1').val().matches(/^#[0-9a-f]{6}$/) && newData.child('size').isNumber() && newData.child('size').val() >= 50 && newData.child('size').val() <= 200 && (!newData.child('bg2').exists() || (newData.child('bg2').isString() && newData.child('bg2').val().matches(/^#[0-9a-f]{6}$/))))",
+          "kind": {
+            ".validate": "!newData.exists() || newData.val() === 'emoji' || newData.val() === 'letter'"
+          },
+          "value": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 24)"
+          },
+          "bgType": {
+            ".validate": "!newData.exists() || newData.val() === 'solid' || newData.val() === 'gradient'"
+          },
+          "bg1": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().matches(/^#[0-9a-f]{6}$/))"
+          },
+          "bg2": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().matches(/^#[0-9a-f]{6}$/))"
+          },
+          "size": {
+            ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 50 && newData.val() <= 200)"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "subscribersCount": {
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((data.exists() && newData.isNumber() && ((newData.val() === data.val() + 1 && !root.child('chats').child($chatId).child('subscribers').child(auth.uid).exists()) || (newData.val() === data.val() - 1 && root.child('chats').child($chatId).child('subscribers').child(auth.uid).exists()))) || (!data.exists() && newData.val() === 1) || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)",
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && (!data.exists() ? (newData.val() === 0 || newData.val() === 1) : (newData.val() === data.val() + 1 || newData.val() === data.val() - 1)))"
+        },
+        "requiresSubscription": {
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)",
+          ".validate": "!newData.exists() || newData.isBoolean()"
+        },
+        "lastMessage": {
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('root_admins').child(auth.uid).val() === true)",
+          ".validate": "!newData.exists() || (newData.hasChildren(['text', 'sender', 'timestamp']) && newData.child('text').isString() && newData.child('text').val().length <= 4000 && newData.child('sender').isString() && newData.child('sender').val().length <= 128 && newData.child('timestamp').isNumber() && newData.child('timestamp').val() >= 0)",
+          "text": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 4000)"
+          },
+          "sender": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+          },
+          "timestamp": {
+            ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "pinned": {
+          "$msgId": {
+            ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('root_admins').child(auth.uid).val() === true)",
+            ".validate": "!newData.exists() || (newData.hasChildren(['ts', 'text', 'sender']) && newData.child('ts').isNumber() && newData.child('ts').val() >= 0 && newData.child('text').isString() && newData.child('text').val().length <= 400 && newData.child('sender').isString() && newData.child('sender').val().length <= 128)",
+            "ts": {
+              ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+            },
+            "text": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 400)"
+            },
+            "sender": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 128)"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "users": {
+          "$uid2": {
+            ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((auth.uid === $uid2 && ((!data.exists() && newData.exists() && root.child('chats').child($chatId).child('type').val() === 'group' && root.child('chats').child($chatId).child('groupType').val() === 'public') || (data.exists() && !newData.exists()))) || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true || (newData.exists() && root.child('chats').child($chatId).child('type').val() === 'group' && root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true))",
+            ".validate": "!newData.exists() || newData.val() === true"
+          }
+        },
+        "admins": {
+          "$uid2": {
+            ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((auth.uid === $uid2 && !newData.exists()) || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)",
+            ".validate": "!newData.exists() || newData.val() === true"
+          }
+        },
+        "subscribers": {
+          "$uid2": {
+            ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid2 || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)",
+            ".validate": "!newData.exists() || newData.val() === true"
+          }
+        },
+        "auto_subscribed": {
+          "$uid2": {
+            ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((auth.uid === $uid2 && !newData.exists()) || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)",
+            ".validate": "!newData.exists() || newData.val() === true"
+          }
+        },
+        "type": {
+          ".validate": "!newData.exists() || newData.val() === 'private' || newData.val() === 'group' || newData.val() === 'channel' || newData.val() === 'saved'"
+        },
+        "owner": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+        },
+        "createdAt": {
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "channel_usernames": {
       ".read": "auth != null",
       "$name": {
         ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!data.exists() && newData.isString() && root.child('chats').child(newData.val()).child('owner').val() === auth.uid && !root.child('reserved_usernames').child($name).exists() && !root.child('username_aliases').child($name).exists()) || (data.isString() && !newData.exists() && root.child('chats').child(data.val()).child('owner').val() === auth.uid) || root.child('root_admins').child(auth.uid).val() === true)",
-        ".validate": "!newData.exists() || newData.isString()"
+        ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 128 && $name.matches(/^[a-z0-9_]{3,32}$/))"
       }
     },
-
     "group_usernames": {
       ".read": "auth != null",
       "$name": {
         ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!data.exists() && newData.isString() && root.child('chats').child(newData.val()).child('owner').val() === auth.uid && !root.child('reserved_usernames').child($name).exists() && !root.child('username_aliases').child($name).exists()) || (data.isString() && !newData.exists() && root.child('chats').child(data.val()).child('owner').val() === auth.uid) || root.child('root_admins').child(auth.uid).val() === true)",
-        ".validate": "!newData.exists() || newData.isString()"
+        ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 128 && $name.matches(/^[a-z0-9_]{3,32}$/))"
       }
     },
-
-    "user_blocks": {
+    "messages": {
+      ".read": "auth != null && root.child('root_admins').child(auth.uid).val() === true",
+      "$chatId": {
+        ".read": "auth != null && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('chats').child($chatId).child('subscribers').child(auth.uid).val() === true || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true || (root.child('chats').child($chatId).child('type').val() === 'channel' && root.child('chats').child($chatId).child('requiresSubscription').val() === false))",
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!newData.exists() && (!data.exists() || root.child('chats').child($chatId).child('owner').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
+        "$msgId": {
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((data.exists() && data.child('sender').val() === auth.uid && (!newData.exists() || newData.child('sender').val() === auth.uid)) || (!data.exists() && newData.exists() && newData.child('sender').val() === auth.uid && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true) && (root.child('app_config').child('antiSpamEnabled').val() === false || ((!root.child('rate_limits').child(auth.uid).child('lastMessageAt').exists() || now - root.child('rate_limits').child(auth.uid).child('lastMessageAt').val() >= (root.child('app_config').child('messageCooldownMs').isNumber() ? root.child('app_config').child('messageCooldownMs').val() : 1000)) && newData.parent().parent().parent().child('rate_limits').child(auth.uid).child('lastMessageAt').val() === now))) || root.child('root_admins').child(auth.uid).val() === true)",
+          ".validate": "!newData.exists() || (newData.hasChildren(['sender', 'timestamp']) && newData.child('sender').isString() && newData.child('sender').val().length >= 1 && newData.child('sender').val().length <= 128 && newData.child('timestamp').isNumber() && newData.child('timestamp').val() >= 0 && newData.child('timestamp').val() <= now / 1000 + 300 && (!newData.child('text').exists() || (newData.child('text').isString() && newData.child('text').val().length <= 4000)) && ((newData.child('text').isString() && newData.child('text').val().length > 0) || newData.child('poll').exists() || newData.child('attachment').exists()))",
+          "attachment": {
+            ".validate": "!newData.exists() || (newData.hasChildren(['storage', 'path', 'name', 'size', 'mime']) && (newData.child('storage').val() === 's3' || newData.child('storage').val() === 'ghp') && newData.child('path').isString() && newData.child('path').val().length >= 5 && newData.child('path').val().length <= 256 && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 255 && newData.child('size').isNumber() && newData.child('size').val() > 0 && newData.child('size').val() <= 52428800 && newData.child('mime').isString() && newData.child('mime').val().length >= 3 && newData.child('mime').val().length <= 128)",
+            "storage": {
+              ".validate": "newData.val() === 's3' || newData.val() === 'ghp'"
+            },
+            "path": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 5 && newData.val().length <= 256 && newData.val().matches(/^[A-Za-z0-9][A-Za-z0-9._\\/-]*$/) && !newData.val().contains('..') && !newData.val().contains('//'))"
+            },
+            "name": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 255"
+            },
+            "size": {
+              ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 52428800"
+            },
+            "mime": {
+              ".validate": "newData.isString() && newData.val().length >= 3 && newData.val().length <= 128"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "reactions": {
+            "$emoji": {
+              "$uid": {
+                ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((auth.uid === $uid && (!newData.exists() || root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('subscribers').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('chats').child($chatId).child('owner').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
+                ".validate": "!newData.exists() || newData.val() === true"
+              },
+              ".validate": "!newData.exists() || ($emoji.length >= 1 && $emoji.length <= 32 && newData.hasChildren())"
+            }
+          },
+          "sender": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+          },
+          "text": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 4000)"
+          },
+          "timestamp": {
+            ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= now / 1000 + 300)"
+          },
+          "editedAt": {
+            ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= now / 1000 + 300)"
+          },
+          "replyTo": {
+            ".validate": "!newData.exists() || (newData.hasChildren(['msgId', 'sender', 'text']) && newData.child('msgId').isString() && newData.child('msgId').val().length <= 128 && newData.child('sender').isString() && newData.child('sender').val().length <= 128 && newData.child('text').isString() && newData.child('text').val().length <= 400)",
+            "msgId": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+            },
+            "sender": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+            },
+            "text": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 400)"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "forwardedFrom": {
+            ".validate": "!newData.exists() || (newData.hasChildren(['uid', 'name']) && newData.child('uid').isString() && newData.child('uid').val().length <= 128 && newData.child('name').isString() && newData.child('name').val().length <= 200)",
+            "uid": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+            },
+            "name": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 200)"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "savedFrom": {
+            ".validate": "!newData.exists() || (newData.hasChildren(['chatId', 'chatTitle', 'msgId', 'sender', 'text']) && newData.child('chatId').isString() && newData.child('chatId').val().length <= 128 && newData.child('chatTitle').isString() && newData.child('chatTitle').val().length <= 200 && newData.child('msgId').isString() && newData.child('msgId').val().length <= 128 && newData.child('sender').isString() && newData.child('sender').val().length <= 128 && newData.child('text').isString() && newData.child('text').val().length <= 400)",
+            "chatId": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+            },
+            "chatTitle": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 200)"
+            },
+            "msgId": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+            },
+            "sender": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 128)"
+            },
+            "text": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 400)"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "poll": {
+            ".validate": "!newData.exists() || (newData.hasChildren(['question', 'multiple', 'options']) && newData.child('question').isString() && newData.child('question').val().length >= 1 && newData.child('question').val().length <= 300 && newData.child('multiple').isBoolean() && newData.child('options').hasChildren(['0', '1']) && !newData.child('options').hasChild('10'))",
+            "question": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 300)"
+            },
+            "multiple": {
+              ".validate": "!newData.exists() || newData.isBoolean()"
+            },
+            "options": {
+              "$index": {
+                ".validate": "!newData.exists() || (newData.hasChildren(['id', 'text']) && newData.child('id').isString() && newData.child('id').val().length <= 16 && newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= 200)",
+                "id": {
+                  ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 16)"
+                },
+                "text": {
+                  ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 200)"
+                },
+                "$other": {
+                  ".validate": false
+                }
+              }
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "user_chats": {
       "$uid": {
         ".read": "auth != null && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
-        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)"
-      }
-    },
-
-    "root_admins": {
-      ".read": "auth != null",
-      ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === '4QAvl8jsf8UdKwHgRVomzCYtXSz1' || auth.uid === 'AvaRJfB3nwRdD521bHELeHyhE893')",
-      "$uid": {
-        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid && !newData.exists())",
-        ".validate": "!newData.exists() || newData.isBoolean()"
-      }
-    },
-
-    "banned_users": {
-      ".read": "auth != null",
-      "$uid": {
-        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true)"
-      }
-    },
-
-    "deleted_users": {
-      ".read": "auth != null",
-      "$uid": {
-        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((root.child('root_admins').child(auth.uid).val() === true && !root.child('root_admins').child($uid).exists()) || (auth.uid === $uid && newData.val() === true))",
-        ".validate": "!newData.exists() || newData.val() === true"
-      }
-    },
-
-    "calls": {
-      "$callId": {
-        ".read": "auth != null && (data.child('callerUid').val() === auth.uid || data.child('calleeUid').val() === auth.uid)",
-        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!data.exists() && newData.exists() && newData.child('callerUid').val() === auth.uid && newData.child('calleeUid').isString()) || (data.exists() && (data.child('callerUid').val() === auth.uid || data.child('calleeUid').val() === auth.uid)))",
-        ".validate": "!newData.exists() || (newData.hasChildren(['callerUid', 'calleeUid', 'type', 'status', 'createdAt']) && newData.child('callerUid').isString() && newData.child('calleeUid').isString() && (newData.child('type').val() === 'audio' || newData.child('type').val() === 'video') && (newData.child('status').val() === 'ringing' || newData.child('status').val() === 'accepted' || newData.child('status').val() === 'declined' || newData.child('status').val() === 'ended' || newData.child('status').val() === 'missed') && newData.child('createdAt').isNumber())",
-        "offer": {
-          ".validate": "!newData.exists() || (newData.child('type').val() === 'offer' && newData.child('sdp').isString())"
-        },
-        "answer": {
-          ".validate": "!newData.exists() || (newData.child('type').val() === 'answer' && newData.child('sdp').isString())"
-        },
-        "callerCandidates": {
-          "$candidateId": {
-            ".validate": "!newData.exists() || newData.child('candidate').isString()"
-          }
-        },
-        "calleeCandidates": {
-          "$candidateId": {
-            ".validate": "!newData.exists() || newData.child('candidate').isString()"
-          }
-        },
-        "camera": {
-          "$uid": {
-            ".validate": "!newData.exists() || newData.isBoolean()"
-          }
+        "$chatId": {
+          ".read": "auth != null && (root.child('chats').child($chatId).child('owner').val() === auth.uid)",
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || root.child('chats').child($chatId).child('owner').val() === auth.uid || (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true && root.child('chats').child($chatId).child('users').child($uid).val() === true) || root.child('root_admins').child(auth.uid).val() === true || (newData.exists() && root.child('chats').child($chatId).child('type').val() === 'group' && root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true))",
+          ".validate": "!newData.exists() || newData.val() === true"
         }
       }
     },
-
-    "incoming_calls": {
-      "$calleeUid": {
-        ".read": "auth != null && auth.uid === $calleeUid",
-        "$callId": {
-          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!data.exists() && newData.exists() && newData.child('callerUid').val() === auth.uid && newData.child('calleeUid').val() === $calleeUid && newData.child('callId').val() === $callId) || (data.exists() && (data.child('callerUid').val() === auth.uid || auth.uid === $calleeUid)))",
-          ".validate": "!newData.exists() || (newData.hasChildren(['callId', 'callerUid', 'calleeUid', 'type', 'status', 'createdAt']) && newData.child('callId').isString() && newData.child('callerUid').isString() && newData.child('calleeUid').isString() && (newData.child('type').val() === 'audio' || newData.child('type').val() === 'video') && newData.child('status').val() === 'ringing' && newData.child('createdAt').isNumber())"
-        }
-      }
-    },
-
-    "public_stats": {
-      ".read": true,
-      ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true)"
-    },
-
-    "invite_codes": {
-      ".read": "auth != null && root.child('root_admins').child(auth.uid).val() === true",
-      ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true)",
-      "$codeKey": {
-        ".read": true,
-        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true)",
-        ".validate": "!newData.exists() || (newData.hasChildren(['salt', 'hash', 'createdAt']) && newData.child('salt').isString() && newData.child('hash').isString() && newData.child('createdAt').isNumber())",
-        "salt": {
-          ".validate": "!newData.exists() || newData.isString()"
-        },
-        "hash": {
-          ".validate": "!newData.exists() || newData.isString()"
-        },
-        "createdAt": {
-          ".validate": "!newData.exists() || newData.isNumber()"
-        },
-        "createdBy": {
-          ".validate": "!newData.exists() || newData.isString()"
-        },
-        "note": {
-          ".validate": "!newData.exists() || newData.isString()"
-        },
-        "expiresAt": {
-          ".validate": "!newData.exists() || newData.isNumber()"
-        },
-        "revoked": {
-          ".validate": "!newData.exists() || newData.isBoolean()"
-        },
-        "revokedAt": {
-          ".validate": "!newData.exists() || newData.isNumber()"
-        },
-        "revokedBy": {
-          ".validate": "!newData.exists() || newData.isString()"
-        }
-      }
-    },
-
-    "invite_redemptions": {
-      ".read": "auth != null && root.child('root_admins').child(auth.uid).val() === true",
-      ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true)",
-      "$codeKey": {
-        ".read": true,
-        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true || (!data.exists() && newData.exists() && newData.child('uid').val() === auth.uid && root.child('invite_codes').child($codeKey).exists() && root.child('invite_codes').child($codeKey).child('revoked').val() !== true))",
-        ".validate": "!newData.exists() || (newData.hasChildren(['uid', 'at']) && newData.child('uid').isString() && newData.child('at').isNumber())",
-        "uid": {
-          ".validate": "!newData.exists() || newData.isString()"
-        },
-        "at": {
-          ".validate": "!newData.exists() || newData.isNumber()"
-        }
-      }
-    },
-
-    "user_invites": {
+    "user_message_deletes": {
       "$uid": {
         ".read": "auth != null && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
-        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true || (auth.uid === $uid && ((!data.exists() && newData.exists() && newData.child('codeKey').isString() && root.child('invite_redemptions').child(newData.child('codeKey').val()).child('uid').val() === $uid) || (data.exists() && !newData.exists()))))",
-        ".validate": "!newData.exists() || (newData.hasChildren(['codeKey', 'at']) && newData.child('codeKey').isString() && newData.child('at').isNumber())",
-        "codeKey": {
-          ".validate": "!newData.exists() || newData.isString()"
-        },
-        "at": {
-          ".validate": "!newData.exists() || newData.isNumber()"
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
+        "$chatId": {
+          "$msgId": {
+            ".validate": "!newData.exists() || newData.val() === true"
+          }
         }
       }
     },
-
-    "user_settings": {
+    "presence": {
       "$uid": {
         ".read": "auth != null",
-        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)"
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
+        ".validate": "!newData.exists() || (newData.hasChildren(['online', 'lastSeen']) && newData.child('online').isBoolean() && newData.child('lastSeen').isNumber() && newData.child('lastSeen').val() >= 0)",
+        "online": {
+          ".validate": "!newData.exists() || newData.isBoolean()"
+        },
+        "lastSeen": {
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     },
-
+    "user_settings": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
+        "lastSeenPrivacy": {
+          ".validate": "!newData.exists() || newData.val() === 'all' || newData.val() === 'nobody'"
+        },
+        "adminMode": {
+          ".validate": "!newData.exists() || newData.isBoolean()"
+        },
+        "hideDevPromo": {
+          ".validate": "!newData.exists() || newData.isBoolean()"
+        },
+        "statsAuto": {
+          ".validate": "!newData.exists() || (newData.hasChildren(['enabled', 'minutes']) && newData.child('enabled').isBoolean() && newData.child('minutes').isNumber() && newData.child('minutes').val() >= 5 && newData.child('minutes').val() <= 1440)",
+          "enabled": {
+            ".validate": "!newData.exists() || newData.isBoolean()"
+          },
+          "minutes": {
+            ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 5 && newData.val() <= 1440)"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "notifications": {
+          "enabled": {
+            ".validate": "!newData.exists() || newData.isBoolean()"
+          },
+          "sound": {
+            ".validate": "!newData.exists() || newData.isBoolean()"
+          },
+          "preview": {
+            ".validate": "!newData.exists() || newData.isBoolean()"
+          },
+          "private": {
+            ".validate": "!newData.exists() || newData.isBoolean()"
+          },
+          "group": {
+            ".validate": "!newData.exists() || newData.isBoolean()"
+          },
+          "channel": {
+            ".validate": "!newData.exists() || newData.isBoolean()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
     "user_statuses": {
       ".read": "auth != null",
       "$uid": {
@@ -315,11 +637,10 @@
         }
       }
     },
-
     "chat_statuses": {
       ".read": "auth != null",
       "$chatId": {
-        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true || (data.exists() && !newData.exists() && root.child('chats').child($chatId).child('owner').val() === auth.uid))",
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true || (!newData.exists() && root.child('chats').child($chatId).child('owner').val() === auth.uid))",
         ".validate": "!newData.exists() || (newData.hasChildren(['kind', 'value', 'at', 'by']) && newData.child('kind').isString() && (newData.child('kind').val() === 'emoji' || newData.child('kind').val() === 'text') && newData.child('value').isString() && newData.child('value').val().length > 0 && newData.child('value').val().length <= 40 && newData.child('at').isNumber() && newData.child('by').isString() && (newData.child('kind').val() === 'emoji' || (newData.child('color').isString() && newData.child('color').val().length === 7)))",
         "kind": {
           ".validate": "!newData.exists() || newData.val() === 'emoji' || newData.val() === 'text'"
@@ -338,163 +659,52 @@
         }
       }
     },
-
-    "user_folders": {
-      "$uid": {
-        ".read": "auth != null && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
-        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)"
-      }
-    },
-
-    "user_message_deletes": {
-      "$uid": {
-        ".read": "auth != null && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
-        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)"
-      }
-    },
-
-    "user_chat_meta": {
-      "$uid": {
-        ".read": "auth != null && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
-        "$chatId": {
-          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)",
-          "scroll": {
-            ".validate": "!newData.exists() || (newData.hasChildren(['msgId', 'ts']) && newData.child('msgId').isString() && newData.child('msgId').val().length >= 1 && newData.child('msgId').val().length <= 128 && newData.child('ts').isNumber() && newData.child('ts').val() >= 0 && (!newData.child('offset').exists() || (newData.child('offset').isNumber() && newData.child('offset').val() >= -2000 && newData.child('offset').val() <= 2000)) && (!newData.child('updatedAt').exists() || newData.child('updatedAt').isNumber()))"
-          }
-        }
-      }
-    },
-
-    "user_chats": {
-      "$uid": {
-        ".read": "auth != null && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
-        "$chatId": {
-          ".read": "auth != null && (root.child('chats').child($chatId).child('owner').val() === auth.uid)",
-          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || root.child('chats').child($chatId).child('owner').val() === auth.uid || (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true && root.child('chats').child($chatId).child('users').child($uid).val() === true) || root.child('root_admins').child(auth.uid).val() === true || (newData.exists() && root.child('chats').child($chatId).child('type').val() === 'group' && root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true))"
-        }
-      }
-    },
-
     "user_reads": {
       "$uid": {
         ".read": "auth != null && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
         "$chatId": {
           ".read": "auth != null && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('user_chats').child(auth.uid).child($chatId).val() === true)",
           ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
-          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= now / 1000 + 300)"
         }
       }
     },
-
-    "presence": {
-      "$uid": {
-        ".read": "auth != null",
-        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)"
-      }
-    },
-
     "typing": {
       "$chatId": {
         ".read": "auth != null && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('chats').child($chatId).child('subscribers').child(auth.uid).val() === true || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true || (root.child('chats').child($chatId).child('type').val() === 'channel' && root.child('chats').child($chatId).child('requiresSubscription').val() === false))",
         ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!newData.exists() && (!data.exists() || root.child('chats').child($chatId).child('owner').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
         "$uid": {
-          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((auth.uid === $uid && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('subscribers').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('chats').child($chatId).child('owner').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)"
-        }
-      }
-    },
-
-    "chats": {
-      ".read": "auth != null && root.child('root_admins').child(auth.uid).val() === true",
-      "$chatId": {
-        ".read": "auth != null && (!data.exists() || data.child('type').val() === 'channel' || (data.child('type').val() === 'group' && data.child('groupType').val() === 'public') || data.child('users').child(auth.uid).val() === true || data.child('admins').child(auth.uid).val() === true || data.child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)",
-        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!data.exists() && newData.exists() && (newData.child('owner').val() === auth.uid || newData.child('users').child(auth.uid).val() === true)) || (data.exists() && !newData.exists() && (data.child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)) || (data.exists() && newData.exists() && root.child('root_admins').child(auth.uid).val() === true))",
-        "title": {
-          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true || (root.child('chats').child($chatId).child('type').val() === 'group' && root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true))",
-          ".validate": "!newData.exists() || newData.isString()"
-        },
-        "description": {
-          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true || (root.child('chats').child($chatId).child('type').val() === 'group' && root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true))",
-          ".validate": "!newData.exists() || newData.isString()"
-        },
-        "username": {
-          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)",
-          ".validate": "!newData.exists() || newData.isString()"
-        },
-        "groupType": {
-          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)"
-        },
-        "avatar": {
-          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true || (root.child('chats').child($chatId).child('type').val() === 'group' && root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true))"
-        },
-        "subscribersCount": {
-          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((data.exists() && newData.isNumber() && ((newData.val() === data.val() + 1 && !root.child('chats').child($chatId).child('subscribers').child(auth.uid).exists()) || (newData.val() === data.val() - 1 && root.child('chats').child($chatId).child('subscribers').child(auth.uid).exists()))) || (!data.exists() && newData.val() === 1) || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)",
-          ".validate": "!newData.exists() || (newData.isNumber() && (!data.exists() || newData.val() === data.val() + 1 || newData.val() === data.val() - 1))"
-        },
-        "requiresSubscription": {
-          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)",
-          ".validate": "!newData.exists() || newData.isBoolean()"
-        },
-        "lastMessage": {
-          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('root_admins').child(auth.uid).val() === true)",
-          ".validate": "!newData.exists() || (newData.child('text').isString() && newData.child('sender').isString() && newData.child('timestamp').isNumber())"
-        },
-        "pinned": {
-          "$msgId": {
-            ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('root_admins').child(auth.uid).val() === true)"
-          }
-        },
-        "users": {
-          "$uid2": {
-            ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((auth.uid === $uid2 && ((!data.exists() && newData.exists() && root.child('chats').child($chatId).child('type').val() === 'group' && root.child('chats').child($chatId).child('groupType').val() === 'public') || (data.exists() && !newData.exists()))) || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true || (newData.exists() && root.child('chats').child($chatId).child('type').val() === 'group' && root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true))"
-          }
-        },
-        "admins": {
-          "$uid2": {
-            ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((auth.uid === $uid2 && !newData.exists()) || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)"
-          }
-        },
-        "subscribers": {
-          "$uid2": {
-            ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid2 || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)"
-          }
-        },
-        "auto_subscribed": {
-          "$uid2": {
-            ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((auth.uid === $uid2 && !newData.exists()) || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)"
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((auth.uid === $uid && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('subscribers').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('chats').child($chatId).child('owner').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
+          ".validate": "!newData.exists() || (newData.hasChildren(['name', 'ts']) && newData.child('name').isString() && newData.child('name').val().length <= 100 && newData.child('ts').isNumber() && newData.child('ts').val() >= 0 && newData.child('ts').val() <= now / 1000 + 300)",
+          "name": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 100)"
+          },
+          "ts": {
+            ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= now / 1000 + 300)"
+          },
+          "$other": {
+            ".validate": false
           }
         }
       }
     },
-
-    "messages": {
+    "poll_votes": {
       ".read": "auth != null && root.child('root_admins').child(auth.uid).val() === true",
       "$chatId": {
         ".read": "auth != null && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('chats').child($chatId).child('subscribers').child(auth.uid).val() === true || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true || (root.child('chats').child($chatId).child('type').val() === 'channel' && root.child('chats').child($chatId).child('requiresSubscription').val() === false))",
         ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!newData.exists() && (!data.exists() || root.child('chats').child($chatId).child('owner').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
         "$msgId": {
-          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((data.exists() && data.child('sender').val() === auth.uid && (!newData.exists() || newData.child('sender').val() === auth.uid)) || (!data.exists() && newData.exists() && newData.child('sender').val() === auth.uid && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true)) || root.child('root_admins').child(auth.uid).val() === true)",
-          ".validate": "!newData.exists() || (newData.child('sender').isString() && newData.child('timestamp').isNumber() && (!newData.child('text').exists() || newData.child('text').isString()) && ((newData.child('text').isString() && newData.child('text').val().length > 0) || newData.child('poll').exists() || newData.child('attachment').exists()))",
-          "attachment": {
-            ".validate": "!newData.exists() || (newData.hasChildren(['storage', 'path', 'name', 'size', 'mime']) && (newData.child('storage').val() === 's3' || newData.child('storage').val() === 'ghp') && newData.child('path').isString() && newData.child('path').val().length >= 5 && newData.child('path').val().length <= 256 && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 255 && newData.child('size').isNumber() && newData.child('size').val() > 0 && newData.child('size').val() <= 52428800 && newData.child('mime').isString() && newData.child('mime').val().length >= 3 && newData.child('mime').val().length <= 128)",
-            "storage": { ".validate": "newData.val() === 's3' || newData.val() === 'ghp'" },
-            "path": { ".validate": "newData.isString() && newData.val().length >= 5 && newData.val().length <= 256" },
-            "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 255" },
-            "size": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 52428800" },
-            "mime": { ".validate": "newData.isString() && newData.val().length >= 3 && newData.val().length <= 128" },
-            "$other": { ".validate": false }
-          },
-          "reactions": {
-            "$emoji": {
-              "$uid": {
-                ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((auth.uid === $uid && (!newData.exists() || root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('subscribers').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('chats').child($chatId).child('owner').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
-                ".validate": "!newData.exists() || newData.isBoolean()"
-              }
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!newData.exists() && (!data.exists() || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('messages').child($chatId).child($msgId).child('sender').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
+          "$uid": {
+            ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((auth.uid === $uid && (!newData.exists() || root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('subscribers').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('chats').child($chatId).child('owner').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
+            ".validate": "!newData.exists() || (newData.hasChildren() && root.child('messages').child($chatId).child($msgId).child('poll').child('options').exists() && (root.child('messages').child($chatId).child($msgId).child('poll').child('multiple').val() === true || (!(newData.child('o1').exists() && newData.child('o2').exists()) && !(newData.child('o1').exists() && newData.child('o3').exists()) && !(newData.child('o1').exists() && newData.child('o4').exists()) && !(newData.child('o1').exists() && newData.child('o5').exists()) && !(newData.child('o1').exists() && newData.child('o6').exists()) && !(newData.child('o1').exists() && newData.child('o7').exists()) && !(newData.child('o1').exists() && newData.child('o8').exists()) && !(newData.child('o1').exists() && newData.child('o9').exists()) && !(newData.child('o1').exists() && newData.child('o10').exists()) && !(newData.child('o2').exists() && newData.child('o3').exists()) && !(newData.child('o2').exists() && newData.child('o4').exists()) && !(newData.child('o2').exists() && newData.child('o5').exists()) && !(newData.child('o2').exists() && newData.child('o6').exists()) && !(newData.child('o2').exists() && newData.child('o7').exists()) && !(newData.child('o2').exists() && newData.child('o8').exists()) && !(newData.child('o2').exists() && newData.child('o9').exists()) && !(newData.child('o2').exists() && newData.child('o10').exists()) && !(newData.child('o3').exists() && newData.child('o4').exists()) && !(newData.child('o3').exists() && newData.child('o5').exists()) && !(newData.child('o3').exists() && newData.child('o6').exists()) && !(newData.child('o3').exists() && newData.child('o7').exists()) && !(newData.child('o3').exists() && newData.child('o8').exists()) && !(newData.child('o3').exists() && newData.child('o9').exists()) && !(newData.child('o3').exists() && newData.child('o10').exists()) && !(newData.child('o4').exists() && newData.child('o5').exists()) && !(newData.child('o4').exists() && newData.child('o6').exists()) && !(newData.child('o4').exists() && newData.child('o7').exists()) && !(newData.child('o4').exists() && newData.child('o8').exists()) && !(newData.child('o4').exists() && newData.child('o9').exists()) && !(newData.child('o4').exists() && newData.child('o10').exists()) && !(newData.child('o5').exists() && newData.child('o6').exists()) && !(newData.child('o5').exists() && newData.child('o7').exists()) && !(newData.child('o5').exists() && newData.child('o8').exists()) && !(newData.child('o5').exists() && newData.child('o9').exists()) && !(newData.child('o5').exists() && newData.child('o10').exists()) && !(newData.child('o6').exists() && newData.child('o7').exists()) && !(newData.child('o6').exists() && newData.child('o8').exists()) && !(newData.child('o6').exists() && newData.child('o9').exists()) && !(newData.child('o6').exists() && newData.child('o10').exists()) && !(newData.child('o7').exists() && newData.child('o8').exists()) && !(newData.child('o7').exists() && newData.child('o9').exists()) && !(newData.child('o7').exists() && newData.child('o10').exists()) && !(newData.child('o8').exists() && newData.child('o9').exists()) && !(newData.child('o8').exists() && newData.child('o10').exists()) && !(newData.child('o9').exists() && newData.child('o10').exists()))))",
+            "$optionId": {
+              ".validate": "!newData.exists() || (newData.val() === true && (root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('0').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('1').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('2').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('3').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('4').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('5').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('6').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('7').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('8').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('9').child('id').val() === $optionId))"
             }
           }
         }
       }
     },
-
     "comments": {
       ".read": "auth != null && root.child('root_admins').child(auth.uid).val() === true",
       "$chatId": {
@@ -504,26 +714,24 @@
           ".read": "auth != null && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('chats').child($chatId).child('subscribers').child(auth.uid).val() === true || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true || (root.child('chats').child($chatId).child('type').val() === 'channel' && root.child('chats').child($chatId).child('requiresSubscription').val() === false))",
           ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!newData.exists() && (!data.exists() || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('messages').child($chatId).child($postId).child('sender').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
           "$commentId": {
-            ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!data.exists() && newData.exists() && newData.child('sender').val() === auth.uid && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('subscribers').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('chats').child($chatId).child('owner').val() === auth.uid)) || (data.exists() && data.child('sender').val() === auth.uid && !newData.exists()) || root.child('root_admins').child(auth.uid).val() === true)"
+            ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!data.exists() && newData.exists() && newData.child('sender').val() === auth.uid && root.child('messages').child($chatId).child($postId).exists() && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('subscribers').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('chats').child($chatId).child('owner').val() === auth.uid) && (root.child('app_config').child('antiSpamEnabled').val() === false || ((!root.child('rate_limits').child(auth.uid).child('lastCommentAt').exists() || now - root.child('rate_limits').child(auth.uid).child('lastCommentAt').val() >= (root.child('app_config').child('commentCooldownMs').isNumber() ? root.child('app_config').child('commentCooldownMs').val() : 1500)) && newData.parent().parent().parent().parent().child('rate_limits').child(auth.uid).child('lastCommentAt').val() === now))) || (data.exists() && data.child('sender').val() === auth.uid && !newData.exists()) || root.child('root_admins').child(auth.uid).val() === true)",
+            ".validate": "!newData.exists() || (newData.hasChildren(['sender', 'text', 'timestamp']) && newData.child('sender').isString() && newData.child('sender').val().length >= 1 && newData.child('sender').val().length <= 128 && newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= 1500 && newData.child('timestamp').isNumber() && newData.child('timestamp').val() >= 0 && newData.child('timestamp').val() <= now / 1000 + 300)",
+            "sender": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+            },
+            "text": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 1500)"
+            },
+            "timestamp": {
+              ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= now / 1000 + 300)"
+            },
+            "$other": {
+              ".validate": false
+            }
           }
         }
       }
     },
-
-    "poll_votes": {
-      ".read": "auth != null && root.child('root_admins').child(auth.uid).val() === true",
-      "$chatId": {
-        ".read": "auth != null && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('chats').child($chatId).child('subscribers').child(auth.uid).val() === true || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true || (root.child('chats').child($chatId).child('type').val() === 'channel' && root.child('chats').child($chatId).child('requiresSubscription').val() === false))",
-        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!newData.exists() && (!data.exists() || root.child('chats').child($chatId).child('owner').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
-        "$msgId": {
-          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!newData.exists() && (!data.exists() || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('messages').child($chatId).child($msgId).child('sender').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
-          "$uid": {
-            ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((auth.uid === $uid && (!newData.exists() || root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('subscribers').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('chats').child($chatId).child('owner').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)"
-          }
-        }
-      }
-    },
-
     "views": {
       ".read": "auth != null && root.child('root_admins').child(auth.uid).val() === true",
       "$chatId": {
@@ -532,10 +740,304 @@
         "$msgId": {
           ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!newData.exists() && (!data.exists() || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('messages').child($chatId).child($msgId).child('sender').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
           "$uid": {
-            ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid)"
+            ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid)",
+            ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= now / 1000 + 300)"
           }
         }
       }
+    },
+    "user_chat_meta": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
+        "$chatId": {
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('root_admins').child(auth.uid).val() === true)",
+          "scroll": {
+            ".validate": "!newData.exists() || (newData.hasChildren(['msgId', 'ts']) && newData.child('msgId').isString() && newData.child('msgId').val().length >= 1 && newData.child('msgId').val().length <= 128 && newData.child('ts').isNumber() && newData.child('ts').val() >= 0 && (!newData.child('offset').exists() || (newData.child('offset').isNumber() && newData.child('offset').val() >= -2000 && newData.child('offset').val() <= 2000)) && (!newData.child('updatedAt').exists() || newData.child('updatedAt').isNumber()))"
+          },
+          "archived": {
+            ".validate": "!newData.exists() || newData.isBoolean()"
+          },
+          "pinnedAt": {
+            ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+          },
+          "muted": {
+            ".validate": "!newData.exists() || newData.isBoolean()"
+          },
+          "mutedUntil": {
+            ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+          },
+          "folders": {
+            "$folderId": {
+              ".validate": "!newData.exists() || newData.val() === true"
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "user_folders": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
+        "$folderId": {
+          ".validate": "!newData.exists() || (newData.hasChildren(['name', 'createdAt']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 64 && newData.child('createdAt').isNumber() && newData.child('createdAt').val() >= 0)",
+          "name": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 64)"
+          },
+          "createdAt": {
+            ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "root_admins": {
+      ".read": "auth != null",
+      ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === '4QAvl8jsf8UdKwHgRVomzCYtXSz1' || auth.uid === 'AvaRJfB3nwRdD521bHELeHyhE893')",
+      "$uid": {
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (auth.uid === $uid && !newData.exists())",
+        ".validate": "!newData.exists() || newData.isBoolean()"
+      }
+    },
+    "invite_codes": {
+      ".read": "auth != null && root.child('root_admins').child(auth.uid).val() === true",
+      ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true)",
+      "$codeKey": {
+        ".read": true,
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true)",
+        ".validate": "!newData.exists() || (newData.hasChildren(['salt', 'hash', 'createdAt']) && newData.child('salt').isString() && newData.child('salt').val().length <= 64 && newData.child('hash').isString() && newData.child('hash').val().length <= 128 && newData.child('createdAt').isNumber() && newData.child('createdAt').val() >= 0)",
+        "salt": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 64)"
+        },
+        "hash": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+        },
+        "createdAt": {
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+        },
+        "createdBy": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+        },
+        "note": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 80)"
+        },
+        "expiresAt": {
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+        },
+        "revoked": {
+          ".validate": "!newData.exists() || newData.isBoolean()"
+        },
+        "revokedAt": {
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+        },
+        "revokedBy": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "invite_redemptions": {
+      ".read": "auth != null && root.child('root_admins').child(auth.uid).val() === true",
+      ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true)",
+      "$codeKey": {
+        ".read": true,
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true || (!data.exists() && newData.exists() && newData.child('uid').val() === auth.uid && root.child('invite_codes').child($codeKey).exists() && root.child('invite_codes').child($codeKey).child('revoked').val() !== true))",
+        ".validate": "!newData.exists() || (newData.hasChildren(['uid', 'at']) && newData.child('uid').isString() && newData.child('uid').val().length <= 128 && newData.child('at').isNumber() && newData.child('at').val() >= 0)",
+        "uid": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+        },
+        "at": {
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "user_invites": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true)",
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true || (auth.uid === $uid && ((!data.exists() && newData.exists() && newData.child('codeKey').isString() && root.child('invite_redemptions').child(newData.child('codeKey').val()).child('uid').val() === $uid) || (data.exists() && !newData.exists()))))",
+        ".validate": "!newData.exists() || (newData.hasChildren(['codeKey', 'at']) && newData.child('codeKey').isString() && newData.child('codeKey').val().length <= 128 && newData.child('at').isNumber() && newData.child('at').val() >= 0)",
+        "codeKey": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+        },
+        "at": {
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "banned_users": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true)",
+        ".validate": "!newData.exists() || (newData.hasChildren(['by', 'at']) && newData.child('by').isString() && newData.child('by').val().length <= 128 && newData.child('at').isNumber() && newData.child('at').val() >= 0)",
+        "by": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
+        },
+        "at": {
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "deleted_users": {
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((root.child('root_admins').child(auth.uid).val() === true && !root.child('root_admins').child($uid).exists()) || (auth.uid === $uid && newData.val() === true))",
+        ".validate": "!newData.exists() || newData.val() === true"
+      }
+    },
+    "calls": {
+      "$callId": {
+        ".read": "auth != null && (data.child('callerUid').val() === auth.uid || data.child('calleeUid').val() === auth.uid)",
+        ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!data.exists() && newData.exists() && newData.child('callerUid').val() === auth.uid && newData.child('calleeUid').isString() && newData.child('calleeUid').val() !== auth.uid && root.child('users').child(newData.child('calleeUid').val()).exists() && !root.child('user_blocks').child(newData.child('calleeUid').val()).child(auth.uid).exists()) || (data.exists() && (data.child('callerUid').val() === auth.uid || data.child('calleeUid').val() === auth.uid)))",
+        ".validate": "!newData.exists() || (newData.hasChildren(['callerUid', 'calleeUid', 'type', 'status', 'createdAt']) && newData.child('callerUid').isString() && newData.child('calleeUid').isString() && (newData.child('type').val() === 'audio' || newData.child('type').val() === 'video') && (newData.child('status').val() === 'ringing' || newData.child('status').val() === 'accepted' || newData.child('status').val() === 'declined' || newData.child('status').val() === 'ended' || newData.child('status').val() === 'missed') && newData.child('createdAt').isNumber())",
+        "offer": {
+          ".validate": "!newData.exists() || (newData.hasChildren(['type', 'sdp']) && newData.child('type').val() === 'offer' && newData.child('sdp').isString() && newData.child('sdp').val().length <= 65536 && (!newData.child('from').exists() || newData.child('from').val() === newData.parent().child('callerUid').val()) && (root.child('root_admins').child(auth.uid).val() === true || newData.parent().child('callerUid').val() === auth.uid))",
+          "type": {
+            ".validate": "!newData.exists() || newData.val() === 'offer'"
+          },
+          "sdp": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 65536)"
+          },
+          "from": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 128)"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "answer": {
+          ".validate": "!newData.exists() || (newData.hasChildren(['type', 'sdp']) && newData.child('type').val() === 'answer' && newData.child('sdp').isString() && newData.child('sdp').val().length <= 65536 && (!newData.child('from').exists() || newData.child('from').val() === newData.parent().child('calleeUid').val()) && (root.child('root_admins').child(auth.uid).val() === true || newData.parent().child('calleeUid').val() === auth.uid))",
+          "type": {
+            ".validate": "!newData.exists() || newData.val() === 'answer'"
+          },
+          "sdp": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 65536)"
+          },
+          "from": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 128)"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "callerCandidates": {
+          "$candidateId": {
+            ".validate": "!newData.exists() || (newData.child('candidate').isString() && newData.child('candidate').val().length <= 2048 && (root.child('root_admins').child(auth.uid).val() === true || newData.parent().parent().child('callerUid').val() === auth.uid))",
+            "candidate": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 2048)"
+            },
+            "sdpMid": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 64)"
+            },
+            "sdpMLineIndex": {
+              ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= 64)"
+            },
+            "usernameFragment": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 256)"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "calleeCandidates": {
+          "$candidateId": {
+            ".validate": "!newData.exists() || (newData.child('candidate').isString() && newData.child('candidate').val().length <= 2048 && (root.child('root_admins').child(auth.uid).val() === true || newData.parent().parent().child('calleeUid').val() === auth.uid))",
+            "candidate": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 2048)"
+            },
+            "sdpMid": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 64)"
+            },
+            "sdpMLineIndex": {
+              ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= 64)"
+            },
+            "usernameFragment": {
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 256)"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "camera": {
+          "$uid": {
+            ".validate": "!newData.exists() || (newData.isBoolean() && (auth.uid === $uid || root.child('root_admins').child(auth.uid).val() === true))"
+          }
+        },
+        "callerUid": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 128 && (!data.exists() || newData.val() === data.val()))"
+        },
+        "calleeUid": {
+          ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 128 && (!data.exists() || newData.val() === data.val()))"
+        },
+        "type": {
+          ".validate": "!newData.exists() || ((newData.val() === 'audio' || newData.val() === 'video') && (!data.exists() || newData.val() === data.val()))"
+        },
+        "createdAt": {
+          ".validate": "!newData.exists() || (newData.isNumber() && newData.val() === now)"
+        },
+        "acceptedAt": {
+          ".validate": "!newData.exists() || newData.val() === now"
+        },
+        "endedAt": {
+          ".validate": "!newData.exists() || newData.val() === now"
+        },
+        "status": {
+          ".validate": "!newData.exists() || ((newData.val() === 'ringing' || newData.val() === 'accepted' || newData.val() === 'declined' || newData.val() === 'ended' || newData.val() === 'missed') && (root.child('root_admins').child(auth.uid).val() === true || (!data.exists() ? (newData.val() === 'ringing' && newData.parent().child('callerUid').val() === auth.uid) : (newData.val() === data.val() || (data.parent().child('calleeUid').val() === auth.uid && (newData.val() === 'accepted' || newData.val() === 'declined' || newData.val() === 'ended')) || (data.parent().child('callerUid').val() === auth.uid && (newData.val() === 'missed' || newData.val() === 'ended' || newData.val() === 'ringing'))))))"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "incoming_calls": {
+      "$calleeUid": {
+        ".read": "auth != null && auth.uid === $calleeUid",
+        "$callId": {
+          ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!data.exists() && newData.exists() && newData.child('callerUid').val() === auth.uid && newData.child('calleeUid').val() === $calleeUid && newData.child('callId').val() === $callId && newData.child('callerUid').val() !== $calleeUid && root.child('calls').child($callId).child('callerUid').val() === auth.uid && root.child('calls').child($callId).child('calleeUid').val() === $calleeUid && !root.child('user_blocks').child($calleeUid).child(auth.uid).exists()) || (data.exists() && (data.child('callerUid').val() === auth.uid || auth.uid === $calleeUid)))",
+          ".validate": "!newData.exists() || (newData.hasChildren(['callId', 'callerUid', 'calleeUid', 'type', 'status', 'createdAt']) && newData.child('callId').isString() && newData.child('callerUid').isString() && newData.child('calleeUid').isString() && (newData.child('type').val() === 'audio' || newData.child('type').val() === 'video') && newData.child('status').val() === 'ringing' && newData.child('createdAt').isNumber())",
+          "callId": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 128 && (!data.exists() || newData.val() === data.val()))"
+          },
+          "callerUid": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 128 && (!data.exists() || newData.val() === data.val()))"
+          },
+          "calleeUid": {
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 128 && (!data.exists() || newData.val() === data.val()))"
+          },
+          "type": {
+            ".validate": "!newData.exists() || ((newData.val() === 'audio' || newData.val() === 'video') && (!data.exists() || newData.val() === data.val()))"
+          },
+          "status": {
+            ".validate": "!newData.exists() || newData.val() === 'ringing'"
+          },
+          "createdAt": {
+            ".validate": "!newData.exists() || (newData.isNumber() && newData.val() === now)"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "public_stats": {
+      ".read": true,
+      ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('root_admins').child(auth.uid).val() === true)"
     }
   }
 }

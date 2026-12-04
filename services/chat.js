@@ -1,12 +1,17 @@
-import { notifyMessage } from './push.js?v=26.12.02.04';
+import { notifyMessage } from './push.js?v=26.12.02.05';
 /**
  * Beacon — сервис чатов, профилей и сообщений.
  *
  * Все пути и названия полей соответствуют structure-template.json:
  *
- *   /users/$uid              { username, firstName, lastName?, bio?, avatar?, email, createdAt }
+ *   /users/$uid              { username, firstName, lastName?, bio?, avatar?, createdAt }
+ *   /user_emails/$uid        { email, updatedAt }       — почта аккаунта: видна только владельцу и root
  *   /usernames/$username     $uid                       — индекс поиска людей
- *   /login_index/$username   { uid, email }             — вход по @username
+ *   /login_index/$username   { uid }                    — вход по @username (email отдаёт бэкенд)
+ *   /app_config              { maxMessageLength, maxCommentLength, messageCooldownMs,
+ *                              commentCooldownMs, maxChatsPerUser, maxMarkdownImages,
+ *                              maxReactionsPerMessage, maxPollOptions, antiSpamEnabled }
+ *   /rate_limits/$uid        { lastMessageAt?, lastCommentAt?, createdChatsCount? } — антиспам
  *   /reserved_usernames/$username  { at, by }           — имена, зарезервированные root-админами
  *   /username_aliases/$username   { type, target, at, by } — дополнительные имена
  *                              (type: user|channel|group), выданные root-админами;
@@ -71,7 +76,7 @@ import {
   runTransaction,
   increment,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { auth, db } from '../firebase-config.js?v=26.12.02.04';
+import { auth, db } from '../firebase-config.js?v=26.12.02.05';
 
 /** Сколько сообщений подгружать в историю чата (пагинация). */
 export const MESSAGES_PAGE_SIZE = 50;
@@ -84,6 +89,149 @@ const PREFIX_END = '\uf8ff';
 
 /** Текущее время в unix-секундах (формат timestamp из шаблона). */
 const nowSeconds = () => Math.floor(Date.now() / 1000);
+
+/* ============================================================
+ *  Общие настройки (/app_config) и антиспам (/rate_limits)
+ * ============================================================ */
+
+/**
+ * Значения /app_config по умолчанию. Совпадают с structure-template.json
+ * и с .validate в RTDB-rules.json: при записи значения зажимаются в границы.
+ */
+export const APP_CONFIG_DEFAULTS = Object.freeze({
+  maxMessageLength: 4000,
+  maxCommentLength: 1500,
+  messageCooldownMs: 1000,
+  commentCooldownMs: 1500,
+  maxChatsPerUser: 200,
+  maxMarkdownImages: 3,
+  maxReactionsPerMessage: 15,
+  maxPollOptions: 10,
+  antiSpamEnabled: true,
+});
+
+/** Границы полей /app_config — те же, что проверяют правила БД. */
+const APP_CONFIG_LIMITS = Object.freeze({
+  maxMessageLength: [1, 4000],
+  maxCommentLength: [1, 1500],
+  messageCooldownMs: [0, 60000],
+  commentCooldownMs: [0, 60000],
+  maxChatsPerUser: [0, 1000],
+  maxMarkdownImages: [0, 20],
+  maxReactionsPerMessage: [1, 50],
+  maxPollOptions: [2, 10],
+});
+
+/** Привести сырые данные /app_config к полному набору корректных значений. */
+export function normalizeAppConfig(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const config = { ...APP_CONFIG_DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(APP_CONFIG_LIMITS)) {
+    const value = Number(source[key]);
+    if (!Number.isFinite(value)) continue;
+    config[key] = Math.min(max, Math.max(min, Math.round(value)));
+  }
+  if (typeof source.antiSpamEnabled === 'boolean') config.antiSpamEnabled = source.antiSpamEnabled;
+  return config;
+}
+
+/** Текущий конфиг (обновляется подпиской subscribeToAppConfig). */
+let appConfig = { ...APP_CONFIG_DEFAULTS };
+
+/** Последние известные лимиты текущего пользователя (/rate_limits/$uid). */
+let myRateLimits = {};
+
+/** @returns {object} актуальные лимиты приложения */
+export function getAppConfig() {
+  return appConfig;
+}
+
+/**
+ * Подписка на /app_config: лимиты приходят один раз и обновляются на лету.
+ * @param {(config: object) => void} onChange
+ * @returns {() => void} функция отписки
+ */
+export function subscribeToAppConfig(onChange, onError = null) {
+  return onValue(
+    ref(db, 'app_config'),
+    (snapshot) => {
+      appConfig = normalizeAppConfig(snapshot.val());
+      onChange(appConfig);
+    },
+    (error) => {
+      console.error('Ошибка подписки на app_config:', error);
+      if (onError) onError(error);
+    },
+  );
+}
+
+/**
+ * Сохранить /app_config (только супер-администратор: так решают правила БД).
+ * @param {object} patch — изменяемые поля
+ * @returns {Promise<object>} новый конфиг
+ */
+export async function saveAppConfig(patch) {
+  const next = normalizeAppConfig({ ...appConfig, ...patch });
+  const updates = {};
+  for (const [key, value] of Object.entries(next)) updates[`app_config/${key}`] = value;
+  await update(ref(db), updates);
+  appConfig = next;
+  return next;
+}
+
+/**
+ * Подписка на свои лимиты /rate_limits/$uid: нужна, чтобы заранее показать
+ * «слишком часто» и не отправлять заведомо отклонённый запрос.
+ * @param {(limits: object) => void} onChange
+ * @returns {() => void} функция отписки
+ */
+export function subscribeToMyRateLimits(uid, onChange, onError = null) {
+  if (!uid) return () => {};
+  return onValue(
+    ref(db, `rate_limits/${uid}`),
+    (snapshot) => {
+      myRateLimits = snapshot.val() || {};
+      onChange(myRateLimits);
+    },
+    (error) => {
+      console.error('Ошибка подписки на rate_limits:', error);
+      if (onError) onError(error);
+    },
+  );
+}
+
+/** Сбросить кэш лимитов (при выходе из аккаунта). */
+export function clearRateLimitsCache() {
+  myRateLimits = {};
+}
+
+/**
+ * Клиентская проверка паузы между сообщениями/комментариями.
+ * Настоящая защита — в правилах БД; здесь только понятная подсказка.
+ * Если часы устройства отстают от серверных (elapsed < 0), проверку
+ * пропускаем и доверяем серверу.
+ */
+function assertCooldown(kind) {
+  const config = getAppConfig();
+  if (!config.antiSpamEnabled) return;
+  const field = kind === 'comment' ? 'lastCommentAt' : 'lastMessageAt';
+  const cooldown = kind === 'comment' ? config.commentCooldownMs : config.messageCooldownMs;
+  const last = Number(myRateLimits[field]) || 0;
+  const elapsed = Date.now() - last;
+  if (last && elapsed >= 0 && elapsed < cooldown) {
+    const wait = Math.max(1, Math.ceil((cooldown - elapsed) / 100) / 10);
+    throw new Error(`Слишком часто. Подождите ${wait} с`);
+  }
+}
+
+/** Понятное сообщение для ошибки записи, отклонённой правилами БД. */
+function explainSendError(error, fallback) {
+  if (!isPermissionDenied(error)) return error;
+  return new Error(
+    'Не удалось отправить: нет прав на эту запись или сработал антиспам. '
+    + 'Подождите секунду и попробуйте снова.',
+  );
+}
 
 /** Кэш профилей /users/$uid: uid -> профиль | null (если не найден). */
 const usersCache = new Map();
@@ -636,8 +784,7 @@ export async function listUsernameAliases() {
 /**
  * Найти цель для выдачи дополнительных юзернеймов.
  * Принимает основной @username, уже выданный дополнительный @username или ID.
- * @returns {Promise<{type: string, target: string, username: string,
- *           title: string, email: string}>}
+ * @returns {Promise<{type: string, target: string, username: string, title: string}>}
  */
 export async function resolveAliasTarget(rawType, rawTarget) {
   const type = cleanAliasType(rawType);
@@ -690,7 +837,6 @@ export async function resolveAliasTarget(rawType, rawTarget) {
       target,
       username: String(profile.username || ''),
       title: [profile.firstName, profile.lastName].filter(Boolean).join(' ').trim(),
-      email: String(profile.email || '').trim().toLowerCase(),
     };
   }
 
@@ -708,7 +854,6 @@ export async function resolveAliasTarget(rawType, rawTarget) {
     target,
     username: String(chat.username || ''),
     title: String(chat.title || ''),
-    email: '',
   };
 }
 
@@ -805,10 +950,11 @@ export async function assignUsernameAliases({ names = [], type = 'user', target 
       by: uid,
     };
     // Вход по основному @username работает через /login_index. Для
-    // дополнительного имени храним тот же публичный индекс, чтобы
-    // «все вести на основной» работало и на экране входа.
-    if (resolved.type === 'user' && resolved.email) {
-      updates[`login_index/${name}`] = { uid: resolved.target, email: resolved.email };
+    // дополнительного имени храним такую же запись (только uid: email
+    // лежит в /user_emails и наружу не отдаётся), чтобы «все вести на
+    // основной» работало и на экране входа.
+    if (resolved.type === 'user') {
+      updates[`login_index/${name}`] = { uid: resolved.target };
     }
     added.push(name);
   });
@@ -1337,6 +1483,9 @@ export async function updateUserProfile(uid, data, previousUsername = null) {
     [`users/${uid}/lastName`]: lastName || null,
     [`users/${uid}/avatar`]: avatar,
     [`users/${uid}/bio`]: bio || null,
+    // Email в публичном профиле больше не хранится (правила запрещают его
+    // запись): при сохранении профиля убираем возможный legacy-хвост.
+    [`users/${uid}/email`]: null,
   };
   if (claimedNew && prev) updates[`usernames/${prev}`] = null;
 
@@ -1348,14 +1497,18 @@ export async function updateUserProfile(uid, data, previousUsername = null) {
     throw error;
   }
 
-  // Публичный индекс входа @username -> { uid, email }. Пишем отдельным
-  // шагом и best-effort: сбой индекса не должен ломать сохранение профиля.
+  // Индекс входа @username -> { uid } и почта аккаунта в /user_emails.
+  // Пишем отдельным шагом и best-effort: сбой индекса не должен ломать
+  // сохранение профиля.
   const accountEmail = auth.currentUser?.uid === uid
     ? String(auth.currentUser.email || '').trim().toLowerCase()
     : '';
   const indexUpdates = {};
-  if (accountEmail) indexUpdates[`login_index/${username}`] = { uid, email: accountEmail };
+  indexUpdates[`login_index/${username}`] = { uid };
   if (prev && prev !== username) indexUpdates[`login_index/${prev}`] = null;
+  if (accountEmail) {
+    indexUpdates[`user_emails/${uid}`] = { email: accountEmail, updatedAt: serverTimestamp() };
+  }
   if (Object.keys(indexUpdates).length) {
     await update(ref(db), indexUpdates).catch((error) => {
       console.warn('Не удалось обновить индекс входа:', error);
@@ -1367,29 +1520,84 @@ export async function updateUserProfile(uid, data, previousUsername = null) {
 }
 
 /**
- * Дозаполнить публичный индекс входа для существующих аккаунтов.
- * Доступно супер-админам; операция идемпотентна.
- * @returns {Promise<number>} сколько записей записано
+ * Привести в порядок email и индекс входа (только супер-администратор):
+ *   1) переносит legacy email из публичного /users/$uid в закрытый /user_emails/$uid;
+ *   2) убирает email из /users/$uid;
+ *   3) пересобирает /login_index/$username в виде { uid } — для основных
+ *      и дополнительных юзернеймов, без email.
+ * Операция идемпотентна: повторный запуск ничего лишнего не пишет.
+ * @returns {Promise<{emailsMoved: number, emailsCleared: number, indexed: number}>}
  */
 export async function backfillLoginIndex() {
-  const [usernamesSnap, usersSnap] = await Promise.all([
+  const [usernamesSnap, usersSnap, emailsSnap, aliasesSnap, rootAdminsSnap] = await Promise.all([
     get(ref(db, 'usernames')),
     get(ref(db, 'users')),
+    get(ref(db, 'user_emails')).catch(() => null),
+    get(ref(db, 'username_aliases')).catch(() => null),
+    get(ref(db, 'root_admins')).catch(() => null),
   ]);
   const usernames = usernamesSnap.val() || {};
   const users = usersSnap.val() || {};
-  const updates = {};
+  const emails = emailsSnap?.val() || {};
+  const aliases = aliasesSnap?.val() || {};
+  const rootAdmins = rootAdminsSnap?.val() || {};
+  const myUid = auth.currentUser?.uid || '';
 
-  // Канонический источник — /usernames: старые/отвязанные имена из
-  // /users/$uid/username не должны становиться дополнительным входом.
-  for (const [name, uid] of Object.entries(usernames)) {
-    const email = String(users[uid]?.email || '').trim().toLowerCase();
-    if (name && email) updates[`login_index/${name}`] = { uid, email };
+  // 1. Email: сначала переносим, потом чистим публичный профиль.
+  const emailUpdates = {};
+  const clearUpdates = {};
+  let emailsMoved = 0;
+  let emailsCleared = 0;
+  for (const [uid, profile] of Object.entries(users)) {
+    let legacy = String(profile?.email || '').trim().toLowerCase();
+    // Свою запись пишем по токену: правила сверяют email с auth.token.email.
+    if (uid === myUid) legacy = String(auth.currentUser?.email || '').trim().toLowerCase();
+    if (!legacy || users[uid]?.deleted === true) continue;
+    if (String(emails[uid]?.email || '').toLowerCase() !== legacy) {
+      emailUpdates[`user_emails/${uid}`] = { email: legacy, updatedAt: serverTimestamp() };
+      emailsMoved += 1;
+    }
+    // Профиль другого супер-администратора правила менять не дают.
+    if (profile?.email && !rootAdmins[uid]) {
+      clearUpdates[`users/${uid}/email`] = null;
+      emailsCleared += 1;
+    }
+  }
+  if (emailsMoved) await update(ref(db), emailUpdates);
+  if (emailsCleared) await update(ref(db), clearUpdates);
+
+  // 2. Индекс входа: канонический источник — /usernames и /username_aliases.
+  // Старые/отвязанные имена из /users/$uid/username входом не становятся.
+  const names = new Map();
+  for (const [name, uid] of Object.entries(usernames)) if (name && uid) names.set(name, uid);
+  for (const [name, record] of Object.entries(aliases)) {
+    if (record?.type === 'user' && record.target) names.set(name, record.target);
   }
 
-  const count = Object.keys(updates).length;
-  if (count) await update(ref(db), updates);
-  return count;
+  const entries = await Promise.all([...names].map(async ([name, uid]) => {
+    const record = await get(ref(db, `login_index/${name}`)).then((snapshot) => snapshot.val(), () => null);
+    return { name, uid, record };
+  }));
+
+  const indexUpdates = {};
+  let indexed = 0;
+  for (const { name, uid, record } of entries) {
+    if (users[uid]?.deleted === true) {
+      if (record) {
+        indexUpdates[`login_index/${name}`] = null;
+        indexed += 1;
+      }
+      continue;
+    }
+    const clean = record && typeof record === 'object' ? record : null;
+    if (!clean || clean.email || clean.uid !== uid || Object.keys(clean).length !== 1) {
+      indexUpdates[`login_index/${name}`] = { uid };
+      indexed += 1;
+    }
+  }
+  if (indexed) await update(ref(db), indexUpdates);
+
+  return { emailsMoved, emailsCleared, indexed };
 }
 
 /**
@@ -1458,6 +1666,32 @@ function buildPrivateChatId(uidA, uidB) {
 }
 
 /**
+ * Лимит на число создаваемых чатов: счётчик /rate_limits/$uid/createdChatsCount
+ * увеличивается в той же атомарной записи, что и узел чата (этого требуют
+ * правила БД). Счётчик только растёт: при откате создания он не уменьшается,
+ * поэтому лимит считается «за всё время», а не «сейчас открыто».
+ * @returns {Promise<object>} часть multi-path update со счётчиком
+ */
+async function chatCreationCounter(uid) {
+  const { maxChatsPerUser } = getAppConfig();
+  const snapshot = await get(ref(db, `rate_limits/${uid}/createdChatsCount`));
+  const count = Number(snapshot.val()) || 0;
+  if (count >= maxChatsPerUser) {
+    throw new Error(`Достигнут лимит: не больше ${maxChatsPerUser} созданных чатов`);
+  }
+  return { [`rate_limits/${uid}/createdChatsCount`]: increment(1) };
+}
+
+/** Понятное сообщение для отказа правил БД при создании чата. */
+function explainCreateError(error) {
+  if (!isPermissionDenied(error)) return error;
+  return new Error(
+    'Не удалось создать чат: возможно, достигнут лимит чатов '
+    + 'или обновлённые правила базы ещё не опубликованы.',
+  );
+}
+
+/**
  * Создать (или открыть уже существующий) личный чат двух пользователей.
  * @returns {Promise<string>} id чата
  */
@@ -1469,13 +1703,20 @@ export async function createPrivateChat(myUid, peerUid) {
   const snapshot = await get(ref(db, `chats/${chatId}`));
 
   if (!snapshot.exists()) {
-    await update(ref(db), {
-      [`chats/${chatId}`]: {
-        type: 'private',
-        createdAt: nowSeconds(),
-        users: { [myUid]: true, [peerUid]: true },
-      },
-    });
+    const counter = await chatCreationCounter(myUid);
+    try {
+      await update(ref(db), {
+        [`chats/${chatId}`]: {
+          type: 'private',
+          createdAt: nowSeconds(),
+          users: { [myUid]: true, [peerUid]: true },
+        },
+        ...counter,
+      });
+    } catch (error) {
+      // Гонка двух вкладок: чат мог появиться параллельно — тогда просто открываем его.
+      if (!(await get(ref(db, `chats/${chatId}`))).exists()) throw explainCreateError(error);
+    }
   }
 
   // Идемпотентно добавляем чат в списки обоих участников — после создания
@@ -1526,7 +1767,8 @@ export async function createGroupChat(ownerUid, {
   }
 
   // 1. Узел группы — до захвата юзернейма и списков: правила БД проверяют
-  //    владельца уже существующего чата.
+  //    владельца уже существующего чата. Счётчик чатов — в той же записи.
+  const counter = await chatCreationCounter(ownerUid);
   await update(ref(db), {
     [`chats/${chatId}`]: {
       type: 'group',
@@ -1538,6 +1780,7 @@ export async function createGroupChat(ownerUid, {
       ...(cleanDescription ? { description: cleanDescription } : {}),
       ...(isPublic ? { username: cleanUsername } : {}),
     },
+    ...counter,
   });
 
   // 2. Захват юзернейма публичной группы (атомарно).
@@ -1586,6 +1829,8 @@ export async function createChannel(ownerUid, { username, title, description = '
   const chatId = push(ref(db, 'chats')).key;
 
   // 1. Узел канала — до захвата юзернейма: правила БД проверяют владельца.
+  //    Счётчик чатов — в той же записи.
+  const counter = await chatCreationCounter(ownerUid);
   await update(ref(db), {
     [`chats/${chatId}`]: {
       type: 'channel',
@@ -1600,6 +1845,7 @@ export async function createChannel(ownerUid, { username, title, description = '
       admins: { [ownerUid]: true },
       subscribers: { [ownerUid]: true },
     },
+    ...counter,
   });
 
   // 2. Захват юзернейма канала (атомарно).
@@ -2478,6 +2724,9 @@ export async function deleteUserAccount(uid, { deletedBy = null, ban = false } =
     'user_message_deletes',
     'presence',
     'user_invites',
+    'user_emails',
+    'rate_limits',
+    'fcmTokens',
   ].forEach((node) => deleteNode(`${node}/${uid}`));
 
   for (const chatId of chatIds) {
@@ -2625,6 +2874,12 @@ export async function sendMessage(chatId, senderUid, text, options = {}) {
   const attachment = options.attachment || null;
   if (!body && !attachment) return null;
 
+  const { maxMessageLength } = getAppConfig();
+  if (body.length > maxMessageLength) {
+    throw new Error(`Сообщение длиннее ${maxMessageLength} символов`);
+  }
+  assertCooldown('message');
+
   const timestamp = nowSeconds();
   const messageId = push(ref(db, `messages/${chatId}`)).key;
   const message = { sender: senderUid, text: body, timestamp };
@@ -2637,9 +2892,16 @@ export async function sendMessage(chatId, senderUid, text, options = {}) {
   const updates = {
     [`messages/${chatId}/${messageId}`]: message,
     [`chats/${chatId}/lastMessage`]: { text: lastText, sender: senderUid, timestamp },
+    // Метка антиспама — серверное время, в той же атомарной записи:
+    // правила БД не пропустят сообщение без неё.
+    [`rate_limits/${senderUid}/lastMessageAt`]: serverTimestamp(),
   };
 
-  await update(ref(db), updates);
+  try {
+    await update(ref(db), updates);
+  } catch (error) {
+    throw explainSendError(error);
+  }
   notifyMessage(chatId, messageId).catch(error => console.warn('Push не отправлен:', error.message));
   return messageId;
 }
@@ -2752,6 +3014,24 @@ export function subscribeToUserMessageDeletes(uid, onChange, onError = null) {
 export async function setReaction(chatId, msgId, emoji, uid, active) {
   const clean = String(emoji || '').trim();
   if (!clean) throw new Error('Пустая реакция');
+  // Правила БД ограничивают длину ключа; лишние пробелы и управляющие символы
+  // в реакции не нужны.
+  if (clean.length > 32 || /[\u0000-\u001f\u007f]/.test(clean)) {
+    throw new Error('Недопустимая реакция');
+  }
+
+  if (active) {
+    // Число разных реакций одного пользователя на сообщение ограничено
+    // (в правилах БД такое не посчитать — проверка клиентская).
+    const { maxReactionsPerMessage } = getAppConfig();
+    const snapshot = await get(ref(db, `messages/${chatId}/${msgId}/reactions`));
+    const reactions = snapshot.val() || {};
+    const mine = Object.keys(reactions).filter((key) => reactions[key] && reactions[key][uid]);
+    if (!mine.includes(clean) && mine.length >= maxReactionsPerMessage) {
+      throw new Error(`Не больше ${maxReactionsPerMessage} реакций на сообщение`);
+    }
+  }
+
   await update(ref(db), { [`messages/${chatId}/${msgId}/reactions/${clean}/${uid}`]: active ? true : null });
 }
 
@@ -3041,8 +3321,12 @@ export async function countUnreadMessages(chatId, uid, sinceTs) {
  *  Опросы
  * ============================================================ */
 
-/** Максимальное количество вариантов ответа в опросе. */
+/** Максимальное количество вариантов ответа в опросе (как в правилах БД). */
 export const POLL_MAX_OPTIONS = 10;
+
+/** Ограничения на текст опроса: те же, что в .validate правил БД. */
+export const POLL_QUESTION_MAX = 300;
+export const POLL_OPTION_MAX = 200;
 
 /**
  * Отправить опрос: сообщение с полем poll и превью «📊 вопрос».
@@ -3061,8 +3345,16 @@ export async function sendPollMessage(chatId, senderUid, {
   const cleanQuestion = String(question || '').trim();
   const cleanOptions = options.map((text) => String(text || '').trim()).filter(Boolean);
   if (!cleanQuestion) throw new Error('Укажите вопрос опроса');
+  if (cleanQuestion.length > POLL_QUESTION_MAX) {
+    throw new Error(`Вопрос длиннее ${POLL_QUESTION_MAX} символов`);
+  }
   if (cleanOptions.length < 2) throw new Error('Нужно минимум два варианта');
-  if (cleanOptions.length > POLL_MAX_OPTIONS) throw new Error(`Не больше ${POLL_MAX_OPTIONS} вариантов`);
+  const maxOptions = Math.min(POLL_MAX_OPTIONS, getAppConfig().maxPollOptions);
+  if (cleanOptions.length > maxOptions) throw new Error(`Не больше ${maxOptions} вариантов`);
+  if (cleanOptions.some((text) => text.length > POLL_OPTION_MAX)) {
+    throw new Error(`Вариант ответа длиннее ${POLL_OPTION_MAX} символов`);
+  }
+  assertCooldown('message');
 
   const timestamp = nowSeconds();
   const messageId = push(ref(db, `messages/${chatId}`)).key;
@@ -3078,10 +3370,15 @@ export async function sendPollMessage(chatId, senderUid, {
   };
   if (forwardedFrom) message.forwardedFrom = forwardedFrom;
 
-  await update(ref(db), {
-    [`messages/${chatId}/${messageId}`]: message,
-    [`chats/${chatId}/lastMessage`]: { text: '📊 ' + cleanQuestion, sender: senderUid, timestamp },
-  });
+  try {
+    await update(ref(db), {
+      [`messages/${chatId}/${messageId}`]: message,
+      [`chats/${chatId}/lastMessage`]: { text: '📊 ' + cleanQuestion, sender: senderUid, timestamp },
+      [`rate_limits/${senderUid}/lastMessageAt`]: serverTimestamp(),
+    });
+  } catch (error) {
+    throw explainSendError(error);
+  }
   notifyMessage(chatId, messageId).catch(error => console.warn('Push не отправлен:', error.message));
   return messageId;
 }
@@ -3090,22 +3387,23 @@ export async function sendPollMessage(chatId, senderUid, {
  * Проголосовать / отозвать голос.
  * Одиночный выбор: клик по выбранному — снять голос, по другому — переключить.
  * Множественный: клик по варианту включает/выключает его.
+ * Запись идёт транзакцией: два голоса с разных вкладок не затирают друг друга.
  * @returns {Promise<void>}
  */
 export async function votePoll(chatId, msgId, uid, optionId, multiple = false) {
   const voteRef = ref(db, `poll_votes/${chatId}/${msgId}/${uid}`);
-  const current = (await get(voteRef)).val() || {};
-
-  let next = {};
-  if (multiple) {
-    next = { ...current };
-    if (next[optionId]) delete next[optionId];
-    else next[optionId] = true;
-  } else if (!current[optionId]) {
-    next[optionId] = true;
-  }
-
-  await set(voteRef, Object.keys(next).length ? next : null);
+  await runTransaction(voteRef, (currentValue) => {
+    const current = currentValue || {};
+    let next = {};
+    if (multiple) {
+      next = { ...current };
+      if (next[optionId]) delete next[optionId];
+      else next[optionId] = true;
+    } else if (!current[optionId]) {
+      next[optionId] = true;
+    }
+    return Object.keys(next).length ? next : null;
+  });
 }
 
 /** Подписка на голоса всех опросов чата: { $msg_id: { $uid: { $option_id: true } } }. */
@@ -3132,12 +3430,26 @@ export async function sendComment(chatId, postId, senderUid, text) {
   const body = String(text || '').trim();
   if (!body) return null;
 
+  const { maxCommentLength } = getAppConfig();
+  if (body.length > maxCommentLength) {
+    throw new Error(`Комментарий длиннее ${maxCommentLength} символов`);
+  }
+  assertCooldown('comment');
+
   const commentId = push(ref(db, `comments/${chatId}/${postId}`)).key;
-  await set(ref(db, `comments/${chatId}/${postId}/${commentId}`), {
-    sender: senderUid,
-    text: body,
-    timestamp: nowSeconds(),
-  });
+  try {
+    await update(ref(db), {
+      [`comments/${chatId}/${postId}/${commentId}`]: {
+        sender: senderUid,
+        text: body,
+        timestamp: nowSeconds(),
+      },
+      // Метка антиспама — серверное время, в той же атомарной записи.
+      [`rate_limits/${senderUid}/lastCommentAt`]: serverTimestamp(),
+    });
+  } catch (error) {
+    throw explainSendError(error);
+  }
   return commentId;
 }
 
@@ -3339,6 +3651,7 @@ export async function ensureSavedChat(uid) {
   const chatId = buildSavedChatId(uid);
   const snapshot = await get(ref(db, `chats/${chatId}`));
   if (!snapshot.exists()) {
+    const counter = await chatCreationCounter(uid);
     await update(ref(db), {
       [`chats/${chatId}`]: {
         type: 'saved',
@@ -3347,6 +3660,7 @@ export async function ensureSavedChat(uid) {
         users: { [uid]: true },
       },
       [`user_chats/${uid}/${chatId}`]: true,
+      ...counter,
     });
   }
   return chatId;

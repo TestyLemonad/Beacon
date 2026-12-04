@@ -1,4 +1,4 @@
-use axum::{body::Bytes, extract::{DefaultBodyLimit, State}, http::{header, HeaderMap, HeaderValue, Method, StatusCode}, routing::{get, post}, Json, Router};
+use axum::{body::Bytes, extract::{DefaultBodyLimit, State}, http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri}, routing::{get, post}, Json, Router};
 use jsonwebtoken::{decode, decode_header, encode, jwk::JwkSet, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use s3::{creds::Credentials, Bucket, Region};
 use serde::{Deserialize, Serialize};
@@ -10,6 +10,12 @@ use uuid::Uuid;
 
 const MAX_FILE_SIZE: u64 = 52_428_800; // 50 MiB
 const PRESIGN_EXPIRY_SECS: u32 = 300; // 5 minutes
+// Вход по @username: общий темп запросов, окно и лимит на ключ (IP или username).
+const LOGIN_GLOBAL_INTERVAL: Duration = Duration::from_millis(100);
+const LOGIN_KEY_WINDOW: Duration = Duration::from_secs(60);
+const LOGIN_USERNAME_LIMIT: usize = 6;
+const LOGIN_CACHE_TTL: Duration = Duration::from_secs(60);
+const LOGIN_MAP_CAP: usize = 4096; // предел числа ключей в счётчиках и кэше
 // CORS Origin is the Beacon website even when the API is served through CloudPub.
 const DEFAULT_ALLOWED_ORIGINS: &str =
     "https://beacon.testylemonad.ru,https://testylemonad.ru,http://localhost:8000";
@@ -24,6 +30,88 @@ fn invalid_firebase_token(reason: impl std::fmt::Display) -> Error {
 }
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() }
 fn valid_id(s: &str) -> bool { !s.is_empty() && s.len() <= 128 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') }
+
+/// Юзернейм Beacon: 3–32 символа a–z, 0–9 и «_» (как в правилах БД).
+fn valid_username(name: &str) -> bool {
+    (3..=32).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// Простейшая проверка email: есть «@», у домена есть точка, длина до 320,
+/// без пробелов и управляющих символов.
+fn looks_like_email(value: &str) -> bool {
+    let Some((local, domain)) = value.split_once('@') else {
+        return false;
+    };
+    !local.is_empty()
+        && !domain.is_empty()
+        && domain.contains('.')
+        && !domain.contains('@')
+        && value.len() <= 320
+        && !value.bytes().any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+}
+
+/// Значение параметра query-строки. Percent-декодирования нет намеренно:
+/// юзернейм состоит из [a-z0-9_] и не кодируется.
+fn query_value<'a>(query: &'a str, key: &str) -> Option<&'a str> {
+    query.split('&').find_map(|pair| {
+        let (name, value) = pair.split_once('=')?;
+        (name == key).then_some(value)
+    })
+}
+
+/// Ключ для лимита запросов: последний адрес из X-Forwarded-For (его добавляет
+/// ближайший прокси CloudPub) либо общий ключ «local».
+fn client_key(headers: &HeaderMap) -> String {
+    headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next_back())
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && value.len() <= 64)
+        .unwrap_or("local")
+        .to_owned()
+}
+
+/// Счётчик запросов на ключ в окне `window`: false, если лимит исчерпан.
+async fn allow_in_window(
+    map: &Mutex<HashMap<String, (Instant, usize)>>,
+    key: &str,
+    window: Duration,
+    limit: usize,
+) -> bool {
+    let mut guard = map.lock().await;
+    guard.retain(|_, (started, _)| started.elapsed() < window);
+    if guard.len() >= LOGIN_MAP_CAP && !guard.contains_key(key) {
+        return false;
+    }
+    if let Some((_, count)) = guard.get_mut(key) {
+        if *count >= limit {
+            return false;
+        }
+        *count += 1;
+        return true;
+    }
+    guard.insert(key.to_owned(), (Instant::now(), 1));
+    true
+}
+
+/// Число из окружения с границами; неверное значение заменяется значением по умолчанию.
+fn env_bounded(name: &str, default: u64, min: u64, max: u64) -> u64 {
+    match env::var(name).ok().and_then(|value| value.trim().parse::<u64>().ok()) {
+        Some(value) if (min..=max).contains(&value) => value,
+        Some(value) => {
+            eprintln!("{name}={value} is out of range {min}..={max}; using {}", value.clamp(min, max));
+            value.clamp(min, max)
+        }
+        None => default,
+    }
+}
+
+/// JSON-ответ, который нельзя кэшировать (в нём почта пользователя).
+fn no_store_json(value: Value) -> ([(HeaderName, &'static str); 1], Json<Value>) {
+    ([(header::CACHE_CONTROL, "no-store")], Json(value))
+}
 
 fn request_token(headers: &HeaderMap) -> Option<&str> {
     headers
@@ -203,6 +291,14 @@ struct App {
     recent: Mutex<HashMap<String, Instant>>, rate: Mutex<HashMap<String, Instant>>,
     presign_rate: Mutex<HashMap<String, Instant>>,
     slots: Semaphore,
+    // Настраиваемые лимиты (см. .env.example).
+    rate_window: Duration,
+    presign_expiry_secs: u32,
+    // Вход по @username: темп, счётчики и кэш ответов.
+    login_global: Mutex<Option<Instant>>,
+    login_rate: Mutex<HashMap<String, (Instant, usize)>>,
+    login_cache: Mutex<HashMap<String, (Option<String>, Instant)>>,
+    login_limit_per_min: usize,
 }
 impl App {
     async fn access(&self) -> Result<String> {
@@ -398,7 +494,7 @@ async fn presign_upload(
     let ext = sanitize_ext(&req.file_name, &req.content_type, &policy)?;
     {
         let mut rate = s.presign_rate.lock().await;
-        rate.retain(|_, t| t.elapsed() < Duration::from_secs(2));
+        rate.retain(|_, t| t.elapsed() < s.rate_window);
         if rate.contains_key(&uid) {
             return Err((StatusCode::TOO_MANY_REQUESTS, "Try later"));
         }
@@ -410,10 +506,13 @@ async fn presign_upload(
     if !member(&chat, &uid) {
         return Err(forbidden());
     }
+    // Размер и Content-Type проверяются только по заявке клиента: presigned PUT
+    // не ограничивает тело запроса. Жёсткое ограничение — на стороне хранилища
+    // (bucket policy) либо переход на presigned POST с content-length-range.
     let (year, month) = utc_year_month(now());
     let path = format!("{year:04}/{month:02}/{}.{ext}", Uuid::new_v4());
     let upload_url = bucket
-        .presign_put(&path, PRESIGN_EXPIRY_SECS, None, None)
+        .presign_put(&path, s.presign_expiry_secs, None, None)
         .await
         .map_err(|_| (StatusCode::BAD_GATEWAY, "Failed to generate presigned URL"))?;
     Ok(Json(json!({
@@ -423,6 +522,83 @@ async fn presign_upload(
     })))
 }
 
+/// Email для входа по @username.
+///
+/// Почта лежит в закрытом /user_emails/$uid, а /login_index/$username содержит
+/// только uid, поэтому до входа её отдаёт сервер. Эндпоинт без авторизации,
+/// но с лимитами: общий темп, счётчик на IP (X-Forwarded-For) и на username,
+/// плюс кэш ответов на минуту.
+async fn login_email(
+    State(s): State<Arc<App>>,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Result<([(HeaderName, &'static str); 1], Json<Value>)> {
+    let Some(username) = uri.query().and_then(|query| query_value(query, "username")) else {
+        return Err((StatusCode::BAD_REQUEST, "username is required"));
+    };
+    if !valid_username(username) {
+        return Err((StatusCode::BAD_REQUEST, "Invalid username"));
+    }
+    {
+        let mut last = s.login_global.lock().await;
+        if last.is_some_and(|at| at.elapsed() < LOGIN_GLOBAL_INTERVAL) {
+            return Err((StatusCode::TOO_MANY_REQUESTS, "Try later"));
+        }
+        *last = Some(Instant::now());
+    }
+    // Если прокси не передал X-Forwarded-For, все клиенты попадают в один ключ
+    // «local»: лимит для него выше, иначе общий вход по юзернеймам встанет.
+    let client = client_key(&headers);
+    let client_limit = if client == "local" { s.login_limit_per_min.saturating_mul(5) } else { s.login_limit_per_min };
+    if !allow_in_window(&s.login_rate, &client, LOGIN_KEY_WINDOW, client_limit).await
+        || !allow_in_window(&s.login_rate, &format!("u:{username}"), LOGIN_KEY_WINDOW, LOGIN_USERNAME_LIMIT).await
+    {
+        return Err((StatusCode::TOO_MANY_REQUESTS, "Try later"));
+    }
+
+    let cached = {
+        let cache = s.login_cache.lock().await;
+        cache
+            .get(username)
+            .filter(|(_, at)| at.elapsed() < LOGIN_CACHE_TTL)
+            .map(|(email, _)| email.clone())
+    };
+    if let Some(cached) = cached {
+        return match cached {
+            Some(email) => Ok(no_store_json(json!({ "email": email }))),
+            None => Err((StatusCode::NOT_FOUND, "Not found")),
+        };
+    }
+
+    let token = s.access().await?;
+    let record = s.read(&format!("login_index/{username}"), &token).await?;
+    let uid = record["uid"].as_str().filter(|uid| valid_id(uid));
+    let mut email = None;
+    if let Some(uid) = uid {
+        // Удалённый аккаунт по юзернейму не входит.
+        if s.read(&format!("deleted_users/{uid}"), &token).await? == Value::Null {
+            let stored = s.read(&format!("user_emails/{uid}/email"), &token).await?;
+            // Пока идёт перенос, старые записи /login_index могут ещё содержать email.
+            email = stored
+                .as_str()
+                .or_else(|| record["email"].as_str())
+                .map(str::to_ascii_lowercase)
+                .filter(|value| looks_like_email(value));
+        }
+    }
+    {
+        let mut cache = s.login_cache.lock().await;
+        cache.retain(|_, (_, at)| at.elapsed() < LOGIN_CACHE_TTL);
+        if cache.len() < LOGIN_MAP_CAP {
+            cache.insert(username.to_owned(), (email.clone(), Instant::now()));
+        }
+    }
+    match email {
+        Some(email) => Ok(no_store_json(json!({ "email": email }))),
+        None => Err((StatusCode::NOT_FOUND, "Not found")),
+    }
+}
+
 async fn notify(State(s): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Result<Json<Value>> {
     let n: Notify = parse_json_body(&body)?;
     let _permit = s.slots.try_acquire().map_err(|_| (StatusCode::TOO_MANY_REQUESTS, "Busy"))?;
@@ -430,7 +606,7 @@ async fn notify(State(s): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> R
     if !valid_id(&n.chat_id) || !valid_id(&n.message_id) { return Err((StatusCode::BAD_REQUEST, "Invalid ID")); }
     {
         let mut rate = s.rate.lock().await;
-        rate.retain(|_, t| t.elapsed() < Duration::from_secs(2));
+        rate.retain(|_, t| t.elapsed() < s.rate_window);
         if rate.contains_key(&uid) { return Err((StatusCode::TOO_MANY_REQUESTS, "Try later")); }
         rate.insert(uid.clone(), Instant::now());
     }
@@ -456,6 +632,13 @@ async fn notify(State(s): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> R
     let mut sent = 0;
     let mut failed = 0;
     for recipient in recipients {
+        // Удалённым и забаненным аккаунтам push не нужен: их токены могли
+        // остаться в базе, а сообщения — по-прежнему приходить в личные чаты.
+        if s.read(&format!("deleted_users/{recipient}"), &token).await? != Value::Null
+            || s.read(&format!("banned_users/{recipient}"), &token).await? != Value::Null
+        {
+            continue;
+        }
         let settings = s.read(&format!("user_settings/{recipient}/notifications"), &token).await?;
         let kind = match chat["type"].as_str() { Some("group") => "group", Some("channel") => "channel", _ => "private" };
         let meta = s.read(&format!("user_chat_meta/{recipient}/{}", n.chat_id), &token).await?;
@@ -527,6 +710,12 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let key = EncodingKey::from_rsa_pem(account.private_key.as_bytes())?;
     let s3 = init_s3()?;
     let policy_path = PathBuf::from(env::var("MEDIA_POLICY_PATH").unwrap_or_else(|_| "./media-policy.json".into()));
+    // Лимиты API: всё, что можно менять без пересборки, читается из окружения.
+    let body_limit = env_bounded("API_BODY_LIMIT_BYTES", 4096, 1024, 65_536) as usize;
+    let max_concurrent = env_bounded("API_MAX_CONCURRENT", 2, 1, 32) as usize;
+    let rate_window = Duration::from_secs(env_bounded("API_RATE_LIMIT_SECS", 2, 1, 60));
+    let presign_expiry_secs = env_bounded("PRESIGN_EXPIRY_SECS", PRESIGN_EXPIRY_SECS as u64, 60, 3600) as u32;
+    let login_limit_per_min = env_bounded("LOGIN_LOOKUP_LIMIT_PER_MIN", 20, 1, 600) as usize;
     let s = Arc::new(App {
         http: reqwest::Client::builder().timeout(Duration::from_secs(15)).pool_max_idle_per_host(2).build()?,
         account, key, project, database, s3, policy_path,
@@ -534,16 +723,22 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         oauth: Mutex::new(None), keys: Mutex::new(None),
         recent: Mutex::new(HashMap::new()), rate: Mutex::new(HashMap::new()),
         presign_rate: Mutex::new(HashMap::new()),
-        slots: Semaphore::new(2),
+        slots: Semaphore::new(max_concurrent),
+        rate_window, presign_expiry_secs,
+        login_global: Mutex::new(None),
+        login_rate: Mutex::new(HashMap::new()),
+        login_cache: Mutex::new(HashMap::new()),
+        login_limit_per_min,
     });
     // Apply CORS last so it wraps the complete stateful router, including
     // extractor rejections, handler errors, and the fallback response.
     let router = Router::new()
         .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
         .route("/api/media-policy", get(get_media_policy))
+        .route("/api/login-email", get(login_email))
         .route("/api/notify", post(notify))
         .route("/api/presign-upload", post(presign_upload))
-        .layer(DefaultBodyLimit::max(4096))
+        .layer(DefaultBodyLimit::max(body_limit))
         .with_state(s)
         .layer(cors_layer(origins));
     let address = format!("{}:{}", env::var("HOST").unwrap_or("127.0.0.1".into()), env::var("PORT").unwrap_or("28561".into()));
@@ -656,6 +851,44 @@ mod tests {
         }
     }
     #[test] fn ids_reject_paths() { for id in ["", "../users", "a.b", "a/b", "a?x"] { assert!(!valid_id(id)); } assert!(valid_id("-abc_123")); }
+    #[test] fn usernames_are_strict() {
+        assert!(valid_username("alice_01"));
+        assert!(valid_username("abc"));
+        for name in ["", "ab", "Alice", "a.b", "a-b", "../x", "a/b", "юзер", "a b", "abcdefghijklmnopqrstuvwxyz0123456789"] {
+            assert!(!valid_username(name), "accepted {name}");
+        }
+    }
+    #[test] fn emails_are_sanity_checked() {
+        assert!(looks_like_email("alice@example.com"));
+        for value in ["", "a@b", "no-at-sign", "a b@example.com", "a\n@example.com"] {
+            assert!(!looks_like_email(value), "accepted {value}");
+        }
+    }
+    #[test] fn query_values_are_parsed() {
+        assert_eq!(query_value("username=alice&x=1", "username"), Some("alice"));
+        assert_eq!(query_value("x=1&username=bob", "username"), Some("bob"));
+        assert_eq!(query_value("username=", "username"), Some(""));
+        assert_eq!(query_value("x=1", "username"), None);
+        assert_eq!(query_value("username=a&username=b", "username"), Some("a"));
+    }
+    #[test] fn client_key_prefers_forwarded_for() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(client_key(&headers), "local");
+        headers.insert("x-forwarded-for", HeaderValue::from_static("203.0.113.7, 10.0.0.1"));
+        assert_eq!(client_key(&headers), "10.0.0.1");
+        headers.insert("x-forwarded-for", HeaderValue::from_static("  "));
+        assert_eq!(client_key(&headers), "local");
+    }
+    #[tokio::test]
+    async fn login_window_limits_requests() {
+        let map = Mutex::new(HashMap::new());
+        let window = Duration::from_secs(60);
+        assert!(allow_in_window(&map, "k", window, 2).await);
+        assert!(allow_in_window(&map, "k", window, 2).await);
+        assert!(!allow_in_window(&map, "k", window, 2).await);
+        assert!(allow_in_window(&map, "other", window, 2).await);
+        assert!(!allow_in_window(&map, "other", window, 0).await);
+    }
     #[test] fn membership_requires_true() { let c = json!({"users":{"a":true,"b":false},"owner":"c"}); assert!(member(&c,"a")); assert!(member(&c,"c")); assert!(!member(&c,"b")); }
     #[test] fn utc_dates_match() {
         assert_eq!(utc_year_month(0), (1970, 1));

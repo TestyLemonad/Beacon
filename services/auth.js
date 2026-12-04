@@ -1,4 +1,4 @@
-import { disablePush } from './push.js?v=26.12.02.04';
+import { disablePush } from './push.js?v=26.12.02.05';
 /**
  * Beacon — сервис авторизации.
  *
@@ -7,8 +7,9 @@ import { disablePush } from './push.js?v=26.12.02.04';
  *  - профиль (юзернейм, имя, фамилия, био) пользователь заполняет сам —
  *    см. onboarding и редактирование профиля в app.js.
  *
- * В /users/$uid здесь создаётся только базовый узел { email, createdAt },
- * остальные поля пишет services/chat.js (updateUserProfile).
+ * В /users/$uid здесь создаётся только базовый узел { createdAt }, остальные
+ * поля пишет services/chat.js (updateUserProfile). Email аккаунта лежит
+ * отдельно, в /user_emails/$uid: его читает только сам пользователь и root.
  */
 import {
   createUserWithEmailAndPassword,
@@ -27,9 +28,10 @@ import {
   deleteUser,
   onAuthStateChanged,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js';
-import { ref, get, set, update } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { auth, db } from '../firebase-config.js?v=26.12.02.04';
-import { hasInviteGrant } from './invites.js?v=26.12.02.04';
+import { ref, get, set, update, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
+import { auth, db } from '../firebase-config.js?v=26.12.02.05';
+import { apiUrl } from '../push-config.js?v=26.12.02.05';
+import { hasInviteGrant } from './invites.js?v=26.12.02.05';
 
 /** Провайдер входа через Google (только email + вход, без профиля). */
 const googleProvider = new GoogleAuthProvider();
@@ -80,7 +82,8 @@ function normalizeLoginUsername(value) {
 
 /**
  * Найти email для входа по email или @username.
- * Юзернейм ищется в публичном индексе /login_index/$username.
+ * Email юзернейма лежит в закрытом узле /user_emails/$uid, поэтому его
+ * отдаёт бэкенд (/api/login-email) — сам клиент до входа его не читает.
  * @param {string} identifier — email или @username
  * @returns {Promise<string>} email для Firebase Auth
  */
@@ -94,25 +97,29 @@ export async function resolveLoginEmail(identifier) {
     throw new Error('Введите email или @username (3–32 символа: a–z, 0–9, «_»)');
   }
 
-  let snapshot;
+  let response;
   try {
-    snapshot = await get(ref(db, `login_index/${username}`));
+    response = await fetch(apiUrl(`/api/login-email?username=${encodeURIComponent(username)}`), {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(10000),
+    });
   } catch (error) {
-    if (error?.code === 'database/permission-denied' || /permission/i.test(String(error?.message || ''))) {
-      throw new Error('Вход по юзернейму временно недоступен — войдите по почте');
-    }
-    throw error;
+    console.warn('Не удалось обратиться к /api/login-email:', error);
+    throw new Error('Не удалось определить почту для @username — войдите по email');
   }
 
-  const record = snapshot.val();
-  const email = String((typeof record === 'string' ? record : record?.email) || '').trim().toLowerCase();
+  if (response.status === 404) throw new Error('Пользователь с таким юзернеймом не найден');
+  if (!response.ok) throw new Error('Вход по юзернейму временно недоступен — войдите по email');
+
+  const data = await response.json().catch(() => null);
+  const email = String(data?.email || '').trim().toLowerCase();
   if (!email) throw new Error('Пользователь с таким юзернеймом не найден');
   return email;
 }
 
 /**
  * Вход по email или @username + пароль.
- * Для юзернейма сначала находим email в /login_index, затем отдаём его
+ * Для юзернейма сначала находим email через бэкенд, затем отдаём его
  * Firebase Auth — сам Firebase про юзернеймы не знает.
  */
 export async function loginWithIdentifier(identifier, password) {
@@ -283,9 +290,9 @@ export async function deleteCurrentAccount() {
 }
 
 /**
- * Создать базовый узел /users/$uid = { email, createdAt }, если его ещё нет,
- * и поддерживать email в актуальном состоянии. Остальные поля профиля
- * намеренно не трогает — их заполняет пользователь.
+ * Создать базовый узел /users/$uid = { createdAt }, если его ещё нет,
+ * и поддерживать в актуальном состоянии закрытый узел /user_emails/$uid.
+ * Остальные поля профиля намеренно не трогает — их заполняет пользователь.
  *
  * Новый аккаунт создаётся только при наличии подтверждения инвайта
  * (/user_invites/$uid). Иначе выбрасываем ошибку beacon/invite-required:
@@ -308,8 +315,11 @@ export async function ensureUserRecord(user) {
       error.code = 'beacon/invite-required';
       throw error;
     }
-    const record = { email, createdAt: nowSeconds() };
+    const record = { createdAt: nowSeconds() };
     await set(userRef, record);
+    if (email) {
+      await set(ref(db, `user_emails/${user.uid}`), { email, updatedAt: serverTimestamp() });
+    }
     return record;
   }
 
@@ -318,18 +328,20 @@ export async function ensureUserRecord(user) {
   // Не возвращаем ему email и не восстанавливаем индекс входа.
   if (existing.deleted === true) return existing;
 
-  if (email && existing.email !== email) await update(userRef, { email });
-
-  // Публичный индекс входа: @username -> { uid, email }. Поддерживаем его
-  // при каждом входе, чтобы старые аккаунты тоже могли входить по юзернейму.
+  // Почта — в закрытом узле, индекс входа — только uid. Заодно убираем
+  // legacy email из публичного профиля (правила запрещают его запись).
+  const updates = {};
+  if (email) updates[`user_emails/${user.uid}`] = { email, updatedAt: serverTimestamp() };
+  if (existing.email) updates[`users/${user.uid}/email`] = null;
   const username = String(existing.username || '').trim().toLowerCase();
-  if (email && username) {
-    // Индекс входа — вспомогательный: не задерживаем из-за него восстановление сессии.
-    set(ref(db, `login_index/${username}`), { uid: user.uid, email })
-      .catch((error) => console.warn('Не удалось обновить индекс входа:', error));
+  if (username) updates[`login_index/${username}`] = { uid: user.uid };
+  if (Object.keys(updates).length) {
+    // Вспомогательные записи: не задерживаем из-за них восстановление сессии.
+    update(ref(db), updates)
+      .catch((error) => console.warn('Не удалось обновить почту и индекс входа:', error));
   }
 
-  return { ...existing, email };
+  return existing;
 }
 
 /** Человекочитаемые сообщения об ошибках Firebase Auth. */

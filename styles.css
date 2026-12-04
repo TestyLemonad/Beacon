@@ -1236,6 +1236,38 @@ textarea:-webkit-autofill {
   opacity: 0.45;
 }
 
+/* Счётчик длины сообщения: появляется у лимита /app_config.maxMessageLength */
+.composer-counter {
+  padding: 6px 18px 0;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+}
+.composer-counter.limit {
+  color: #ff8a7a;
+}
+
+/* Форма лимитов и антиспама в «Администрировании» */
+.limits-grid {
+  display: grid;
+  gap: 8px;
+}
+.limits-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.limits-row .input {
+  flex: 0 0 auto;
+  width: 112px;
+  text-align: right;
+}
+
 .send-btn {
   display: flex;
   align-items: center;

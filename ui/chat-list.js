@@ -1,14 +1,14 @@
-import * as Chat from '../services/chat.js?v=26.12.02.04';
-import * as Emoji from '../emoji.js?v=26.12.02.04';
-import { archivedChats, openChatCtxMenu } from './chat-list-menu.js?v=26.12.02.04';
-import { isChatPanelVisible, selectChat } from './chat-view.js?v=26.12.02.04';
-import { dom } from './dom.js?v=26.12.02.04';
-import { syncMessageList } from './messages.js?v=26.12.02.04';
-import { chatMuteInfo, isChatMuted } from './notifications.js?v=26.12.02.04';
-import { closePrefsModal } from './prefs.js?v=26.12.02.04';
-import { CHAT_TYPE_ICONS, applyChatAvatar, buildNameWithStatus, chatItemStatus, chatStatusFor, createIcon, getChatPreview, getChatStatus, getChatTitle, getPrivatePeerUid, hydrateUsers } from './profile-view.js?v=26.12.02.04';
-import { DEV_CHANNEL_ID, state } from './state.js?v=26.12.02.04';
-import { createEl, formatListTime, toast } from './utils.js?v=26.12.02.04';
+import * as Chat from '../services/chat.js?v=26.12.02.05';
+import * as Emoji from '../emoji.js?v=26.12.02.05';
+import { archivedChats, openChatCtxMenu } from './chat-list-menu.js?v=26.12.02.05';
+import { isChatPanelVisible, selectChat } from './chat-view.js?v=26.12.02.05';
+import { dom } from './dom.js?v=26.12.02.05';
+import { syncMessageList } from './messages.js?v=26.12.02.05';
+import { chatMuteInfo, isChatMuted } from './notifications.js?v=26.12.02.05';
+import { closePrefsModal } from './prefs.js?v=26.12.02.05';
+import { CHAT_TYPE_ICONS, applyChatAvatar, buildNameWithStatus, chatItemStatus, chatStatusFor, createIcon, getChatPreview, getChatStatus, getChatTitle, getPrivatePeerUid, hydrateUsers } from './profile-view.js?v=26.12.02.05';
+import { DEV_CHANNEL_ID, state } from './state.js?v=26.12.02.05';
+import { createEl, formatListTime, toast } from './utils.js?v=26.12.02.05';
 
 /**
  * Список чатов, архив и промо-канал @dev
@@ -17,6 +17,7 @@ import { createEl, formatListTime, toast } from './utils.js?v=26.12.02.04';
  */
 
 let chatListSignature = null;       // подпись состояния списка чатов (пропуск лишних перерисовок)
+let chatListEmptyKey = null;        // текст пустого списка: пересобираем узлы только при смене
 let chatListRenderHandle = 0;       // запланированная перерисовка списка (batch подписок RTDB)
 let chatListRenderFallback = 0;     // таймер-страховка, если requestAnimationFrame не сработал
 let chatListNodes = new Map();      // ключ элемента списка -> { el, sig }: переиспользование узлов
@@ -316,11 +317,19 @@ export function renderChatList(force = false) {
   if (!force && signature === chatListSignature) return;
   chatListSignature = signature;
 
-  const emptyText = state.activeFolder !== 'all' && state.myChatIds.size
-    ? 'В этой папке пока нет чатов.<br />Добавить чат можно правым кликом по нему в «Все чаты».'
-    : 'У вас пока нет чатов.<br />Создайте первый или найдите канал через поиск!';
+  const emptyLines = state.activeFolder !== 'all' && state.myChatIds.size
+    ? ['В этой папке пока нет чатов.', 'Добавить чат можно правым кликом по нему в «Все чаты».']
+    : ['У вас пока нет чатов.', 'Создайте первый или найдите канал через поиск!'];
   dom.chatListEmpty.classList.toggle('hidden', chats.length > 0 || showPromo);
-  if (dom.chatListEmpty.innerHTML !== emptyText) dom.chatListEmpty.innerHTML = emptyText;
+  const emptyKey = emptyLines.join('\u0004');
+  if (chatListEmptyKey !== emptyKey) {
+    chatListEmptyKey = emptyKey;
+    dom.chatListEmpty.replaceChildren(
+      emptyLines[0],
+      document.createElement('br'),
+      emptyLines[1],
+    );
+  }
 
   const previousNodes = chatListNodes;
   const nextNodes = new Map();
