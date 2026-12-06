@@ -1,13 +1,16 @@
 use std::{
+    arch::asm,
     collections::HashSet,
     env, fs,
     io::{self, Write},
-    os::unix::fs::PermissionsExt,
-    os::unix::io::AsRawFd,
-    os::unix::process::CommandExt,
+    os::unix::{
+        fs::PermissionsExt,
+        io::{AsRawFd, FromRawFd, OwnedFd},
+        process::CommandExt,
+    },
     path::{Component, Path, PathBuf},
     process::{Child, Command, Stdio},
-    thread,
+    ptr, thread,
     time::Duration,
 };
 
@@ -250,26 +253,6 @@ const FS_MAKE_SYM: u64 = 1 << 12;
 const FS_REFER: u64 = 1 << 13;
 const FS_TRUNCATE: u64 = 1 << 14;
 const FS_IOCTL: u64 = 1 << 15;
-/// Все права, включая TRUNCATE и IOCTL (отдельные права есть не во всех ABI).
-const FS_ALL: u64 = FS_EXECUTE
-    | FS_WRITE_FILE
-    | FS_READ_FILE
-    | FS_READ_DIR
-    | FS_REMOVE_DIR
-    | FS_REMOVE_FILE
-    | FS_MAKE_CHAR
-    | FS_MAKE_DIR
-    | FS_MAKE_REG
-    | FS_MAKE_SOCK
-    | FS_MAKE_FIFO
-    | FS_MAKE_BLOCK
-    | FS_MAKE_SYM
-    | FS_REFER
-    | FS_TRUNCATE
-    | FS_IOCTL;
-/// Права исходного ABI v1 (биты 0–13): поддерживаются любым ядром с Landlock.
-/// На старых ABI truncate/ioctl управляются WRITE_FILE, который за пределами
-/// своей папки не выдаётся, поэтому изоляция сохраняется и без этих битов.
 const FS_ABI_V1: u64 = FS_EXECUTE
     | FS_WRITE_FILE
     | FS_READ_FILE
@@ -282,15 +265,17 @@ const FS_ABI_V1: u64 = FS_EXECUTE
     | FS_MAKE_SOCK
     | FS_MAKE_FIFO
     | FS_MAKE_BLOCK
-    | FS_MAKE_SYM
-    | FS_REFER;
+    | FS_MAKE_SYM;
+const FS_ABI_V2: u64 = FS_ABI_V1 | FS_REFER;
+const FS_ABI_V3: u64 = FS_ABI_V2 | FS_TRUNCATE;
+const FS_ABI_V5: u64 = FS_ABI_V3 | FS_IOCTL;
 
 #[repr(C)]
 struct LandlockRulesetAttr {
     handled_access_fs: u64,
 }
 
-#[repr(C)]
+#[repr(C, packed)]
 struct LandlockPathBeneathAttr {
     allowed_access: u64,
     parent_fd: i32,
@@ -299,7 +284,7 @@ struct LandlockPathBeneathAttr {
 #[cfg(target_arch = "x86_64")]
 unsafe fn raw_syscall(nr: i64, a1: i64, a2: i64, a3: i64, a4: i64) -> i64 {
     let ret: i64;
-    core::arch::asm!(
+    asm!(
         "syscall",
         inlateout("rax") nr => ret,
         in("rdi") a1,
@@ -316,7 +301,7 @@ unsafe fn raw_syscall(nr: i64, a1: i64, a2: i64, a3: i64, a4: i64) -> i64 {
 #[cfg(target_arch = "aarch64")]
 unsafe fn raw_syscall(nr: i64, a1: i64, a2: i64, a3: i64, a4: i64) -> i64 {
     let ret: i64;
-    core::arch::asm!(
+    asm!(
         "svc 0",
         inout("x0") a1 => ret,
         in("x8") nr,
@@ -362,53 +347,74 @@ fn add_path_rule(ruleset_fd: i32, path: &Path, access: u64) -> io::Result<()> {
             SYS_LANDLOCK_ADD_RULE,
             ruleset_fd as i64,
             LANDLOCK_RULE_PATH_BENEATH,
-            &attr as *const LandlockPathBeneathAttr as i64,
+            ptr::addr_of!(attr) as usize as i64,
             0,
         )
     })?;
     Ok(())
 }
 
-fn try_create_ruleset(handled_access_fs: u64) -> io::Result<i32> {
+fn try_create_ruleset(handled_access_fs: u64) -> io::Result<OwnedFd> {
     let attr = LandlockRulesetAttr { handled_access_fs };
     let ret = unsafe {
         raw_syscall(
             SYS_LANDLOCK_CREATE_RULESET,
-            &attr as *const LandlockRulesetAttr as i64,
+            ptr::addr_of!(attr) as usize as i64,
             std::mem::size_of::<LandlockRulesetAttr>() as i64,
             0,
             0,
         )
     };
-    Ok(check_syscall(ret)? as i32)
+    let raw_fd = check_syscall(ret)? as i32;
+    Ok(unsafe { OwnedFd::from_raw_fd(raw_fd) })
 }
 
 /// Создаёт набор правил Landlock для папки бинарника. Возвращает fd набора
 /// правил; ограничение применяется в дочернем процессе через restrict_self.
-fn create_ruleset(folder: &Path) -> io::Result<i32> {
-    // handled_access_fs — список прав, запрещённых по умолчанию. Пробуем полный
-    // набор (с TRUNCATE/IOCTL); если ядро их не знает (старый ABI), откатываемся
-    // к правам ABI v1. Маска правил своей папки должна совпадать с этой.
-    let (ruleset_fd, all_access) = match try_create_ruleset(FS_ALL) {
-        Ok(fd) => (fd, FS_ALL),
-        Err(_) => (try_create_ruleset(FS_ABI_V1)?, FS_ABI_V1),
+fn create_ruleset(folder: &Path) -> io::Result<OwnedFd> {
+    // handled_access_fs — список прав, запрещённых по умолчанию. Пробуем от
+    // самого свежего ABI (v5) к исходному ABI v1, чтобы работать на любом ядре
+    // Linux 5.13+ с поддержкой Landlock.
+    let mut last_error = None;
+    let mut created = None;
+    for mask in [FS_ABI_V5, FS_ABI_V3, FS_ABI_V2, FS_ABI_V1] {
+        match try_create_ruleset(mask) {
+            Ok(fd) => {
+                created = Some((fd, mask));
+                break;
+            }
+            Err(err) => last_error = Some(err),
+        }
+    }
+    let (ruleset_fd, all_access) = match created {
+        Some(pair) => pair,
+        None => return Err(last_error.unwrap()),
     };
+    let raw_fd = ruleset_fd.as_raw_fd();
     // Своя папка: полный доступ (чтение, запись, исполнение).
-    add_path_rule(ruleset_fd, folder, all_access)?;
-    // Системные пути: только чтение и исполнение (загрузчик, библиотеки, /etc).
+    add_path_rule(raw_fd, folder, all_access)?;
+    // Системные пути: только чтение и исполнение (загрузчик, библиотеки,
+    // корневые TLS-сертификаты в /usr/share/ca-certificates, /etc).
     const READ_ONLY: u64 = FS_READ_FILE | FS_READ_DIR | FS_EXECUTE;
     for path in [
-        "/lib", "/lib64", "/usr/lib", "/usr/lib64", "/bin", "/sbin", "/usr/bin", "/usr/sbin",
-        "/etc", "/proc", "/sys",
+        "/usr",
+        "/lib",
+        "/lib64",
+        "/bin",
+        "/sbin",
+        "/etc",
+        "/proc",
+        "/sys",
+        "/run/systemd/resolve",
     ] {
         // Несуществующие пути просто пропускаются.
-        let _ = add_path_rule(ruleset_fd, Path::new(path), READ_ONLY);
+        let _ = add_path_rule(raw_fd, Path::new(path), READ_ONLY);
     }
-    // /dev: чтение и запись (null, urandom, zero).
+    // /dev: чтение, запись и ioctl на символьных устройствах (null, urandom, zero).
     let _ = add_path_rule(
-        ruleset_fd,
+        raw_fd,
         Path::new("/dev"),
-        FS_READ_FILE | FS_READ_DIR | FS_WRITE_FILE,
+        (FS_READ_FILE | FS_READ_DIR | FS_WRITE_FILE | FS_IOCTL) & all_access,
     );
     Ok(ruleset_fd)
 }
@@ -425,10 +431,14 @@ fn isolated_command(binary: &Path, folder: &Path) -> io::Result<Command> {
     remove_cloudpub_env(&mut command);
     match create_ruleset(folder) {
         Ok(ruleset_fd) => {
-            command.pre_exec(move || {
-                set_no_new_privs()?;
-                restrict_self(ruleset_fd)
-            });
+            // SAFETY: в pre_exec выполняются только async-signal-safe syscalls
+            // prctl(PR_SET_NO_NEW_PRIVS) и landlock_restrict_self без аллокаций.
+            unsafe {
+                command.pre_exec(move || {
+                    set_no_new_privs()?;
+                    restrict_self(ruleset_fd.as_raw_fd())
+                });
+            }
         }
         Err(error) => {
             if allow_unisolated() {
@@ -808,8 +818,9 @@ fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        non_empty_env, parse_bins_txt, persist_agent_identity, persist_hwid, read_config_string,
-        resolve_entry, set_config_string, stable_hwid, toml_string, validate_entry,
+        create_ruleset, isolated_command, non_empty_env, parse_bins_txt, persist_agent_identity,
+        persist_hwid, read_config_string, resolve_entry, set_config_string, stable_hwid,
+        toml_string, validate_entry,
     };
     use std::{
         fs,
@@ -1003,6 +1014,49 @@ mod tests {
         fs::write(empty.join("data.txt"), b"hello").unwrap();
         assert!(resolve_entry(&root, "empty").is_err());
         assert!(resolve_entry(&root, "missing").is_err());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn isolated_command_blocks_sibling_and_root_access() {
+        let root = temp_root("landlock");
+        let app = root.join("app");
+        let sibling = root.join("sibling");
+        fs::create_dir_all(&app).unwrap();
+        fs::create_dir_all(&sibling).unwrap();
+        let own_file = app.join("own.txt");
+        let secret_file = sibling.join("secret.txt");
+        let root_file = root.join("bins.txt");
+        fs::write(&own_file, b"allowed\n").unwrap();
+        fs::write(&secret_file, b"forbidden\n").unwrap();
+        fs::write(&root_file, b"app\n").unwrap();
+
+        if let Err(err) = create_ruleset(&app) {
+            if matches!(err.raw_os_error(), Some(38 | 95)) {
+                let _ = fs::remove_dir_all(root);
+                return;
+            }
+            panic!("неожиданная ошибка create_ruleset: {err}");
+        }
+
+        let script = app.join("check.sh");
+        let written_file = app.join("written.txt");
+        fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nset -e\ncat {} >/dev/null\nprintf ok > {}\nif cat {} >/dev/null 2>&1; then exit 10; fi\nif cat {} >/dev/null 2>&1; then exit 11; fi\n",
+                own_file.display(),
+                written_file.display(),
+                secret_file.display(),
+                root_file.display(),
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let status = isolated_command(&script, &app).unwrap().status().unwrap();
+        assert!(status.success(), "isolated script failed: {status}");
+        assert_eq!(fs::read_to_string(&written_file).unwrap(), "ok");
         let _ = fs::remove_dir_all(root);
     }
 }
