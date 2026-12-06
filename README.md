@@ -38,7 +38,10 @@ GitHub Actions и контейнера с 400 МБ ОЗУ: [инструкция
 `server-launcher/.env.example`, пример политики —
 `server-launcher/media-policy.example.json`.
 Фронтенд по-прежнему без сборщика; `/backend` собирается отдельно в CI,
-`/server-launcher` — минимальный запускатель на сервере.
+`/server-launcher` — минимальный запускатель на сервере: читает `bins.txt`,
+запускает по одному бинарнику из каждой перечисленной папки и изолирует его
+Landlock в собственной папке (без внешних зависимостей, собирается той же
+командой `cargo run --release`).
 
 ## Содержание
 
@@ -281,11 +284,11 @@ Beacon/
 │       └── main.rs             # HTTP-сервер, авторизация запросов, FCM, presigned URL для S3, /api/login-email
 │
 ├── server-launcher/            # Минимальный запускатель backend на сервере (beacon-launcher)
-│   ├── Cargo.toml              # Конфигурация сборки лаунчера
+│   ├── Cargo.toml              # Конфигурация сборки лаунчера (без зависимостей)
 │   ├── .env.example            # Пример переменных: Firebase, CloudPub, S3
 │   ├── media-policy.example.json # Пример политики загрузки медиа
 │   └── src/
-│       └── main.rs             # Логика запуска API и клиента CloudPub (clo)
+│       └── main.rs             # bins.txt, запуск бинарников из папок, изоляция Landlock, клиент CloudPub (clo)
 │
 ├── docs/
 │   └── web-push-deploy.md      # Инструкция по развёртыванию FCM, CloudPub и CI

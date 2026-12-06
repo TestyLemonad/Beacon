@@ -29,20 +29,20 @@ API `/api/notify` получает **`{ "chatId": "…", "messageId": "…" }`**
 3. Постоянный бесплатный поддомен `*.cloudpub.ru` создаётся при первой публикации. Он отображается в консоли после строки `Сервис опубликован: … -> https://…cloudpub.ru` и в личном кабинете в разделе публикаций. На бесплатном тарифе доступны HTTP/HTTPS, постоянные поддомены, автоматические SSL-сертификаты и до 250 ГБ трафика; свой домен требует PRO.
 4. Скопируйте полный адрес публикации в `push-config.js` → `apiBaseUrl`. Сейчас там стоит плейсхолдер `https://REPLACE-ME.cloudpub.ru`.
 
-`clo publish http 127.0.0.1:28561 --name beacon-api` связывает публикацию с локальным API. Опция `--name` задаёт имя публикации в кабинете, а не произвольный поддомен. Постоянство адреса обеспечивается сохранением идентичности агента в `cloudpub/client.toml` (`agent_id`, `hwid`, токен) и резервных копий `cloudpub/agent-id` и `cloudpub/agent-hwid`. Не удаляйте этот каталог и не меняйте `CLOUDPUB_CONFIG`/`CLOUDPUB_HWID`, иначе CloudPub может считать запуск новым агентом и выдать другой адрес. Если `client.toml` пересоздаётся, лаунчер восстанавливает `agent_id` и `hwid` из резервных копий до первого подключения.
+`clo publish http 127.0.0.1:28561 --name beacon-api` связывает публикацию с локальным API. Опция `--name` задаёт имя публикации в кабинете, а не произвольный поддомен. Постоянство адреса обеспечивается сохранением идентичности агента в `tunnel/cloudpub/client.toml` (`agent_id`, `hwid`, токен) и резервных копий `tunnel/cloudpub/agent-id` и `tunnel/cloudpub/agent-hwid`. Не удаляйте этот каталог и не меняйте `CLOUDPUB_HWID`, иначе CloudPub может считать запуск новым агентом и выдать другой адрес. Если `client.toml` пересоздаётся, лаунчер восстанавливает `agent_id` и `hwid` из резервных копий до первого подключения.
 
 ## 3. Запуск Rust API через CloudPub
 
-YAML-конфиг и JSON credentials туннеля не нужны. SatxCloud запускает исходный микро-лаунчер командой, которая уже настроена на сервере, `cargo run --release`; это лёгкий crate без внешних зависимостей. Он читает `.env`, запускает готовые `beacon-api` и официальный `clo`, API слушает `127.0.0.1:PORT`, а туннель выполняет эквивалент:
+YAML-конфиг и JSON credentials туннеля не нужны. SatxCloud запускает исходный микро-лаунчер командой, которая уже настроена на сервере, `cargo run --release`; это лёгкий crate без внешних зависимостей. Он читает `.env` и `bins.txt`, запускает готовые `beacon-api` и официальный `clo` из перечисленных папок (каждый — в своей папке и под изоляцией Landlock), API слушает `127.0.0.1:PORT`, а туннель выполняет эквивалент:
 
 ```sh
-clo --conf ./cloudpub/client.toml --log-level warn \
+clo --conf tunnel/cloudpub/client.toml --log-level warn \
   publish http 127.0.0.1:28561 --name beacon-api
 ```
 
 Лаунчер читает `.env` и передаёт переменные процессу `beacon-api` как есть, поэтому необязательные лимиты API (`API_BODY_LIMIT_BYTES`, `API_MAX_CONCURRENT`, `API_RATE_LIMIT_SECS`, `PRESIGN_EXPIRY_SECS`, `LOGIN_LOOKUP_LIMIT_PER_MIN`) задаются там же, в `server-launcher/.env.example`; значения вне допустимого диапазона обрезаются с предупреждением в логе.
 
-Лаунчер сначала создаёт нативный конфиг `clo`, затем записывает в него `CLOUDPUB_TOKEN`, не передавая реальный токен в аргументах процесса. Каталог состояния и кеша находится рядом с конфигом. Для экономии памяти задаются `TOKIO_WORKER_THREADS=2`, `MALLOC_ARENA_MAX=2`, `XDG_CACHE_HOME=./cloudpub/cache`, а уровень логов по умолчанию — `warn`. Rust `CorsLayer` оборачивает весь роутер и разрешает origins сайта и `http://localhost:8000`, методы `GET, POST, OPTIONS`, заголовки `Content-Type, Authorization`.
+Лаунчер сначала создаёт нативный конфиг `clo`, затем записывает в него `CLOUDPUB_TOKEN`, не передавая реальный токен в аргументах процесса. Каталог состояния и кеша находится рядом с конфигом (`tunnel/cloudpub/`). Для экономии памяти задаются `TOKIO_WORKER_THREADS=2`, `MALLOC_ARENA_MAX=2`, `XDG_CACHE_HOME=tunnel/cloudpub/cache`, а уровень логов по умолчанию — `warn`. Rust `CorsLayer` оборачивает весь роутер и разрешает origins сайта и `http://localhost:8000`, методы `GET, POST, OPTIONS`, заголовки `Content-Type, Authorization`.
 
 ## 4. Сборка и артефакт GitHub Actions
 
@@ -52,33 +52,37 @@ clo --conf ./cloudpub/client.toml --log-level warn \
 
 ## 5. Развёртывание на SatxCloud
 
-Загрузите в `/home/container` файлы из артефакта **и исходники лёгкого лаунчера** из `server-launcher/` (каталог не вкладывайте; положите содержимое прямо в корень):
+Загрузите в `/home/container` файлы из артефакта **и исходники лёгкого лаунчера** из `server-launcher/` (каталог не вкладывайте; положите содержимое прямо в корень). Каждый бинарник лежит в своей папке, а лаунчер читает список папок из `bins.txt`:
 
 ```
 /home/container/
   Cargo.toml                 # из server-launcher/Cargo.toml, без зависимостей
   src/main.rs                # из server-launcher/src/main.rs
-  beacon-api                 # из Actions, Rust API linux-amd64 musl
-  clo                        # из того же артефакта, официальный Linux amd64 CloudPub CLI
+  bins.txt                   # список папок с бинарниками, по одной на строку
+  api/
+    beacon-api               # из Actions, Rust API linux-amd64 musl
+    service-account.json     # секрет Firebase
+    media-policy.json        # необязательно: политика загрузки медиа
+  tunnel/
+    clo                      # из того же артефакта, официальный Linux amd64 CloudPub CLI
+    cloudpub/                # создаётся лаунчером, НЕ удалять: client.toml + cache
   .env                       # секреты и настройки, права доступа ограничены
-  service-account.json       # секрет Firebase
-  media-policy.json          # необязательно: политика загрузки медиа
-  cloudpub/                  # создаётся лаунчером, НЕ удалять: client.toml + cache
 ```
+
+Содержимое `bins.txt` — по одной записи на строку: папка (`api`, `tunnel`) или, если в папке несколько бинарников, явный путь к файлу (`tunnel/clo`). Строки с `#` и пустые игнорируются. Лаунчер запускает в каждой папке её единственный исполняемый файл; если бинарников несколько, а путь не указан, папка пропускается с предупреждением в логе. Каждый процесс работает со своей папкой как рабочей директорией и изолирован Landlock: он может читать и писать только свои файлы, но не корень и не соседние папки (системные пути `/lib`, `/etc`, `/proc`, `/dev` доступны только для чтения). Поэтому `service-account.json` и `media-policy.json` лежат рядом с `beacon-api`, а `cloudpub/` — рядом с `clo`.
 
 В `.env` укажите значения из `server-launcher/.env.example`. Обязательные новые строки:
 
 ```dotenv
 CLOUDPUB_TOKEN=токен-из-личного-кабинета-CloudPub
 CLOUDPUB_SERVICE_NAME=beacon-api
-CLOUDPUB_CONFIG=./cloudpub/client.toml
 ```
 
 `CLO_TOKEN` поддерживается как алиас, но достаточно одного `CLOUDPUB_TOKEN`. Не задавайте оба с разными значениями. Оставьте `HOST=127.0.0.1`, `PORT=28561` и `ALLOWED_ORIGINS=https://beacon.testylemonad.ru,https://testylemonad.ru,http://localhost:8000`. Остальные Firebase/S3 переменные остаются прежними. Предпочтительно хранить `.env` с правами `600` или задавать секреты через защищённые переменные панели.
 
-Команду запуска в панели SatxCloud **не меняйте**: оставьте существующую `cargo run --release`. Для этого в `/home/container` должны лежать `Cargo.toml` и `src/main.rs` от `server-launcher`; именно фиксированный Cargo-запуск компилирует лёгкий лаунчер на стандартной библиотеке Rust. API и `clo` уже скомпилированы/скачаны в CI и повторно на сервере не собираются. Лаунчер сам выставляет `755` для `beacon-api` и `clo`, наследует логи и завершает второй процесс при выходе одного из них. Для контейнера оставьте restart policy.
+Команду запуска в панели SatxCloud **не меняйте**: оставьте существующую `cargo run --release`. Для этого в `/home/container` должны лежать `Cargo.toml` и `src/main.rs` от `server-launcher`; именно фиксированный Cargo-запуск компилирует лёгкий лаунчер на стандартной библиотеке Rust без внешних зависимостей. API и `clo` уже скомпилированы/скачаны в CI и повторно на сервере не собираются. Лаунчер сам выставляет `755` для найденных бинарников, наследует логи и завершает остальные процессы при выходе одного из них. Для контейнера оставьте restart policy.
 
-После проверки нового адреса удалите с сервера старые `cloudflared`, `config.yml`, `tunnel-credentials.json` и бинарник `tuna`. Удалите из панели и `.env` всё, что относится к прежним туннелям: `CF_TUNNEL_TOKEN`, `TUNNEL_TRANSPORT_PROTOCOL`, `CLOUDFLARED_*`, `TUNA_API_KEY`, `TUNA_TOKEN`, `TUNA_SUBDOMAIN`, `TUNA_INSPECT` и `TUNA_TUI`. Каталог `cloudpub/` удалять нельзя — в нём постоянные `agent_id` и `agent-hwid` публикации.
+После проверки нового адреса удалите с сервера старые `cloudflared`, `config.yml`, `tunnel-credentials.json` и бинарник `tuna`. Удалите из панели и `.env` всё, что относится к прежним туннелям: `CF_TUNNEL_TOKEN`, `TUNNEL_TRANSPORT_PROTOCOL`, `CLOUDFLARED_*`, `TUNA_API_KEY`, `TUNA_TOKEN`, `TUNA_SUBDOMAIN`, `TUNA_INSPECT` и `TUNA_TUI`. Каталог `tunnel/cloudpub/` удалять нельзя — в нём постоянные `agent_id` и `agent-hwid` публикации.
 
 Публичный адрес API задаётся один раз в `push-config.js` → `apiBaseUrl`; сейчас там плейсхолдер `https://REPLACE-ME.cloudpub.ru`. Замените его на полный постоянный URL из CloudPub, без завершающего `/`. Функция `apiUrl()` дополнительно нормализует слеши, поэтому запросы всегда идут на `/api/...`, а не на `//api/...`.
 
