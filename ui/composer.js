@@ -1,12 +1,13 @@
-import * as Chat from '../services/chat.js?v=26.12.07.06';
-import * as Media from '../services/media.js?v=26.12.07.06';
-import * as Emoji from '../emoji.js?v=26.12.07.06';
-import { dom } from './dom.js?v=26.12.07.06';
-import { toggleReaction } from './message-menu.js?v=26.12.07.06';
-import { scrollMessagesToBottom } from './messages.js?v=26.12.07.06';
-import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.12.07.06';
-import { state } from './state.js?v=26.12.07.06';
-import { isTouchDevice, toast } from './utils.js?v=26.12.07.06';
+import * as Chat from '../services/chat.js?v=26.12.07.07';
+import * as Media from '../services/media.js?v=26.12.07.07';
+import * as Emoji from '../emoji.js?v=26.12.07.07';
+import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.07.07';
+import { dom } from './dom.js?v=26.12.07.07';
+import { toggleReaction } from './message-menu.js?v=26.12.07.07';
+import { scrollMessagesToBottom } from './messages.js?v=26.12.07.07';
+import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.12.07.07';
+import { state } from './state.js?v=26.12.07.07';
+import { isTouchDevice, toast } from './utils.js?v=26.12.07.07';
 
 /**
  * Поле ввода, черновики, отправка, ответ и редактирование
@@ -14,67 +15,373 @@ import { isTouchDevice, toast } from './utils.js?v=26.12.07.06';
  * Beacon — часть UI-слоя, вынесенная из app.js.
  */
 
+/**
+ * Очередь вложений: массив записей
+ * { id, file, objectUrl, kind, status: 'ready'|'uploading'|'done'|'error', progress, error }
+ */
+let pendingAttachments = [];
+let pendingSeq = 0;
 let typingTimer = null;             // таймер «печатает…» (сброс после паузы)
 let typingLastSent = 0;             // когда последний раз писали «печатает…» (unix-секунды)
 let composerMeasure = { value: null, width: -1 }; // кэш замеров поля ввода
-let pendingAttachment = null;       // { file, objectUrl, compressible }
 let isUploadingAttachment = false;  // блокировка повторной отправки во время загрузки
+let dropOverlayTimer = 0;           // таймер «Отпустите файлы…»
 
-/** Очистить выбранное вложение в композере. */
-export function clearPendingAttachment() {
-  if (pendingAttachment?.objectUrl) {
-    URL.revokeObjectURL(pendingAttachment.objectUrl);
-  }
-  pendingAttachment = null;
-  if (dom.attachInput) dom.attachInput.value = '';
-  if (dom.composerAttachment) dom.composerAttachment.classList.add('hidden');
-  if (dom.composerAttachmentThumb) dom.composerAttachmentThumb.innerHTML = '';
-  if (dom.composerAttachmentProgress) dom.composerAttachmentProgress.classList.add('hidden');
-  if (dom.composerAttachmentProgressBar) dom.composerAttachmentProgressBar.style.width = '0%';
+/** Тип вложения по MIME — для иконки, плитки и подписи. */
+function attachmentKind(file) {
+  const mime = String(file?.type || '').toLowerCase();
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  return 'file';
 }
 
-/** Выбрать файл для прикрепления к сообщению. */
-function selectAttachmentFile(file) {
-  if (!file || !state.activeChatId || !state.user) return;
+/** Скруглённая «плитка» размера файла для лотка. */
+function formatTileSize(bytes) {
+  const size = Number(bytes) || 0;
+  if (size < 1024) return `${size} Б`;
+  if (size < 1024 * 1024) return `${Math.max(1, Math.round(size / 1024))} КБ`;
+  return `${(size / (1024 * 1024)).toFixed(1).replace(/\.0$/, '')} МБ`;
+}
+
+/** Иконка-заглушка для не-изображений в лотке. */
+function attachmentGlyph(kind) {
+  if (kind === 'audio') return '🎵';
+  if (kind === 'video') return '🎬';
+  return '📎';
+}
+
+/** Показывать ли галочку «сжимать фото»: есть хотя бы одно сжимаемое изображение. */
+function hasCompressible() {
+  return pendingAttachments.some(
+    (item) => item.status === 'ready' && item.file && Media.isCompressibleImage(item.file),
+  );
+}
+
+/** Сколько ещё можно прикрепить. */
+function remainingSlots() {
+  const active = pendingAttachments.filter((item) => item.status !== 'error').length;
+  return Math.max(0, MAX_ATTACHMENTS_PER_MESSAGE - active);
+}
+
+/** Подпись «N фото · M файл» для заголовка лотка. */
+function attachmentsSummary() {
+  const active = pendingAttachments.filter((item) => item.status !== 'error');
+  const images = active.filter((item) => item.kind === 'image').length;
+  const videos = active.filter((item) => item.kind === 'video').length;
+  const files = active.length - images - videos;
+  const parts = [];
+  if (images) parts.push(`${images} фото`);
+  if (videos) parts.push(`${videos} видео`);
+  if (files) parts.push(`${files} ${files === 1 ? 'файл' : files < 5 ? 'файла' : 'файлов'}`);
+  return parts.join(' · ');
+}
+
+/** Освободить objectURL плиток. */
+function releaseObjectUrls() {
+  for (const item of pendingAttachments) {
+    if (item.objectUrl) URL.revokeObjectURL(item.objectUrl);
+    item.objectUrl = null;
+  }
+}
+
+let sendHintTimer = 0;
+
+/**
+ * Подсказка над полем ввода: «Отправлено», «Файлы уже загружены…».
+ * Живёт пару секунд и не мешает печатать.
+ */
+function showSendHint(text, { sticky = false } = {}) {
+  const el = dom.composerSendHint;
+  if (!el) return;
+  window.clearTimeout(sendHintTimer);
+  sendHintTimer = 0;
+  el.textContent = text || '';
+  el.classList.toggle('hidden', !text);
+  if (text && !sticky) {
+    sendHintTimer = window.setTimeout(() => {
+      el.classList.add('hidden');
+      el.textContent = '';
+    }, 2600);
+  }
+}
+
+/** Показать/скрыть подсказку под лотком. */
+function setAttachmentHint(text) {
+  if (!dom.composerAttachmentHint) return;
+  dom.composerAttachmentHint.textContent = text || '';
+  dom.composerAttachmentHint.classList.toggle('hidden', !text);
+}
+
+/** Очистить выбранные вложения в композере. */
+export function clearPendingAttachment() {
+  releaseObjectUrls();
+  pendingAttachments = [];
+  if (dom.attachInput) dom.attachInput.value = '';
+  setAttachmentHint('');
+  if (dom.composerAttachment) dom.composerAttachment.classList.add('hidden');
+  if (dom.composerAttachmentsList) dom.composerAttachmentsList.innerHTML = '';
+  setUploadProgress(null);
+}
+
+/** Отрисовать прогресс загрузки (null — спрятать). */
+function setUploadProgress(percent) {
+  const wrap = dom.composerAttachmentProgress;
+  const bar = dom.composerAttachmentProgressBar;
+  if (!wrap || !bar) return;
+  if (percent === null) {
+    wrap.classList.add('hidden');
+    bar.style.width = '0%';
+    wrap.setAttribute('aria-valuenow', '0');
+    return;
+  }
+  const value = Math.max(0, Math.min(100, Math.round(percent)));
+  wrap.classList.remove('hidden');
+  bar.style.width = `${value}%`;
+  wrap.setAttribute('aria-valuenow', String(value));
+}
+
+/** Блокировать/разблокировать поле ввода и кнопки во время загрузки. */
+function setBusy(busy) {
+  isUploadingAttachment = busy;
+  document.body.classList.toggle('composer-uploading', busy);
+  if (!busy) {
+    if (dom.sendBtn) dom.sendBtn.disabled = false;
+  }
+  for (const item of pendingAttachments) {
+    if (item.el?.removeBtn) item.el.removeBtn.disabled = busy;
+  }
+}
+
+/**
+ * Собрать плитку одного вложения в лотке. Плитка кликабельна для
+ * изображений (открывает полноэкранный просмотр) и удаляется крестиком.
+ */
+function buildAttachmentTile(item) {
+  const tile = document.createElement('div');
+  tile.className = `composer-file is-${item.kind}`;
+  tile.setAttribute('role', 'listitem');
+  if (item.objectUrl) tile.classList.add('is-thumb');
+  tile.title = `${item.name || 'Файл'} · ${formatTileSize(item.size)}`;
+
+  if (item.objectUrl) {
+    const img = document.createElement('img');
+    img.src = item.objectUrl;
+    img.alt = item.name || 'Изображение';
+    img.loading = 'lazy';
+    img.draggable = false;
+    tile.append(img);
+    // Размер поверх миниатюры — только у крупных превью.
+    const shade = document.createElement('span');
+    shade.className = 'composer-file-shade';
+    shade.textContent = formatTileSize(item.size);
+    tile.append(shade);
+  } else {
+    tile.append(createTileFallback(item));
+  }
+
+  const removeBtn = document.createElement('button');
+  removeBtn.type = 'button';
+  removeBtn.className = 'composer-file-remove';
+  removeBtn.title = 'Убрать';
+  removeBtn.setAttribute('aria-label', `Убрать ${item.name || 'файл'}`);
+  removeBtn.innerHTML = '<svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg>';
+  removeBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (isUploadingAttachment) return;
+    removeAttachment(item.id);
+  });
+  tile.append(removeBtn);
+  item.el = { tile, removeBtn };
+
+  // Кольцо прогресса поверх плитки.
+  const ring = document.createElement('span');
+  ring.className = 'composer-file-progress';
+  ring.style.setProperty('--p', '0');
+  tile.append(ring);
+  item.el.ring = ring;
+
+  const status = document.createElement('span');
+  status.className = 'composer-file-status';
+  tile.append(status);
+  item.el.status = status;
+
+  return tile;
+}
+
+/** Значок + имя для не-изображений (PDF, архив, аудио, уже загруженный файл). */
+function createTileFallback(item) {
+  const box = document.createElement('span');
+  box.className = 'composer-file-card';
+  const name = String(item.name || 'Файл');
+  const ext = name.includes('.') ? name.split('.').pop().toLowerCase().slice(0, 5) : '';
+  const glyph = document.createElement('span');
+  glyph.className = 'composer-file-glyph';
+  glyph.textContent = attachmentGlyph(item.kind);
+  const body = document.createElement('span');
+  body.className = 'composer-file-body';
+  const nameEl = document.createElement('span');
+  nameEl.className = 'composer-file-name';
+  nameEl.textContent = name;
+  const meta = document.createElement('span');
+  meta.className = 'composer-file-meta';
+  meta.textContent = `${ext ? ext.toUpperCase() + ' · ' : ''}${formatTileSize(item.size)}`;
+  body.append(nameEl, meta);
+  box.append(glyph, body);
+  return box;
+}
+
+/** Обновить одну плитку (прогресс/ошибка) без полной перерисовки. */
+function updateAttachmentTile(item) {
+  const el = item.el;
+  if (!el) return;
+  if (el.ring) el.ring.style.setProperty('--p', String(item.progress || 0));
+  if (item.status === 'error') {
+    el.tile.classList.add('is-error');
+    el.status.textContent = item.error || 'Ошибка';
+  } else if (item.status === 'uploading') {
+    el.status.textContent = `${item.progress || 0}%`;
+  } else if (item.status === 'done') {
+    el.status.textContent = '✓';
+  } else {
+    el.status.textContent = '';
+  }
+}
+
+/** Перерисовать лоток целиком. */
+function renderAttachments() {
+  const wrap = dom.composerAttachment;
+  const list = dom.composerAttachmentsList;
+  if (!wrap || !list) return;
+
+  const visible = pendingAttachments.filter((item) => item.status !== 'removed');
+  if (!visible.length) {
+    wrap.classList.add('hidden');
+    list.innerHTML = '';
+    setAttachmentHint('');
+    dom.attachBtn?.classList.remove('has-attachments');
+    return;
+  }
+
+  wrap.classList.remove('hidden');
+  list.innerHTML = '';
+  for (const item of visible) {
+    item.el = null;
+    list.append(buildAttachmentTile(item));
+    updateAttachmentTile(item);
+  }
+
+  const total = visible.filter((item) => item.status !== 'error').length;
+  if (dom.attachBtn) dom.attachBtn.classList.toggle('has-attachments', total > 0);
+  const label = attachmentsSummary() || `${total} ${total === 1 ? 'файл' : 'файлов'}`;
+  if (dom.composerAttachmentTitle) {
+    dom.composerAttachmentTitle.textContent = label;
+  }
+  if (dom.composerAttachmentsClear) {
+    dom.composerAttachmentsClear.classList.toggle('hidden', total < 2);
+  }
+  // Галочка сжатия нужна, только пока есть что сжимать.
+  const compressible = hasCompressible();
+  dom.composerAttachmentCompressLabel?.classList.toggle('hidden', !compressible);
+  if (compressible && dom.composerAttachmentCompress && dom.composerAttachmentCompress.dataset.touched !== '1') {
+    dom.composerAttachmentCompress.checked = true;
+  }
+  list.classList.toggle('is-many', visible.length > 1);
+}
+
+/** Убрать одно вложение из лотка. */
+function removeAttachment(id) {
+  const index = pendingAttachments.findIndex((item) => item.id === id);
+  if (index < 0) return;
+  const [item] = pendingAttachments.splice(index, 1);
+  if (item.objectUrl) URL.revokeObjectURL(item.objectUrl);
+  renderAttachments();
+}
+
+/**
+ * Добавить файлы в очередь вложений.
+ * Уже выбранные файлы сохраняются — можно добирать по одному, как в Telegram.
+ * @returns {boolean} принят ли хотя бы один файл
+ */
+export function addAttachmentFiles(files, { silentReject = false } = {}) {
+  if (!state.activeChatId || !state.user) return false;
+  // В режиме правки меняется только текст: вложения остаются у сообщения.
+  if (state.composerMode?.type === 'edit') {
+    toast('В режиме редактирования меняется только текст сообщения', 'info');
+    return false;
+  }
   const chat = state.chats.get(state.activeChatId);
   if (!Chat.canPostToChat(chat, state.user.uid)) {
     toast('В этот чат нельзя отправлять файлы', 'error');
-    return;
-  }
-  try {
-    Media.validateAttachmentFile(file);
-  } catch (error) {
-    toast(error.message || 'Файл не подходит для отправки', 'error');
-    return;
+    return false;
   }
 
+  const list = [...(files || [])].filter(Boolean);
+  if (!list.length) return false;
+
+  // Политика медиа (лимит размера, запрещённые расширения) кешируется на
+  // 30 секунд и грузится лениво: подтягиваем её заранее, чтобы следующий
+  // выбор файла уже проверялся по актуальным правилам.
+  Media.fetchMediaPolicy().catch(() => {});
+
+  const free = remainingSlots();
+  if (free <= 0) {
+    toast(`К этому сообщению уже прикреплено ${MAX_ATTACHMENTS_PER_MESSAGE} файлов`, 'error');
+    return false;
+  }
+
+  let incoming = list;
+  if (incoming.length > free) {
+    toast(`Можно прикрепить ещё ${free} ${free === 1 ? 'файл' : 'файла'}: лишние пропущены`, 'info');
+    incoming = incoming.slice(0, free);
+  }
+
+  const { accepted, rejected } = Media.checkAttachmentBatch(incoming);
+  let added = 0;
+  for (const file of accepted) {
+    const kind = attachmentKind(file);
+    pendingAttachments.push({
+      id: `buff-${pendingSeq += 1}`,
+      file,
+      kind,
+      name: (file.name || 'Файл').slice(0, 255),
+      size: file.size,
+      objectUrl: kind === 'image' ? URL.createObjectURL(file) : null,
+      status: 'ready',
+      progress: 0,
+      error: '',
+    });
+    added += 1;
+  }
+
+  if (rejected.length) {
+    const first = rejected[0];
+    const suffix = rejected.length > 1 ? ` и ещё ${rejected.length - 1}` : '';
+    toast(`${first.file.name || 'Файл'}: ${first.error}${suffix}`, 'error');
+  } else if (silentReject && !added) {
+    toast('Файлы не подошли для отправки', 'error');
+  }
+
+  if (added) {
+    renderAttachments();
+    // Подсказка для альбома: несколько файлов уйдут одним сообщением.
+    setAttachmentHint(pendingAttachments.length > 1 ? 'Можно отправить альбомом одним сообщением' : '');
+  }
+  return added > 0;
+}
+
+/** Совместимость: выбрать один файл. */
+export function selectAttachmentFile(file) {
+  return addAttachmentFiles([file], { silentReject: true });
+}
+
+/**
+ * Сбросить лоток при смене чата: файлы принадлежат конкретному чату,
+ * и в другой чат их «перетаскивать» нельзя.
+ */
+export function resetComposerAttachments() {
+  if (isUploadingAttachment) return;
   clearPendingAttachment();
-  const compressible = Media.isCompressibleImage(file);
-  const isImage = (file.type || '').toLowerCase().startsWith('image/');
-  const objectUrl = isImage ? URL.createObjectURL(file) : null;
-  pendingAttachment = { file, objectUrl, compressible };
-
-  dom.composerAttachmentThumb.innerHTML = '';
-  if (objectUrl) {
-    const img = document.createElement('img');
-    img.src = objectUrl;
-    img.alt = file.name || 'Изображение';
-    dom.composerAttachmentThumb.append(img);
-  } else {
-    dom.composerAttachmentThumb.textContent = file.type?.startsWith('audio/')
-      ? '🎵'
-      : file.type?.startsWith('video/')
-        ? '🎬'
-        : '📎';
-  }
-
-  dom.composerAttachmentName.textContent = file.name || 'Файл';
-  dom.composerAttachmentMeta.textContent = Media.formatFileSize(file.size);
-  dom.composerAttachmentCompressLabel.classList.toggle('hidden', !compressible);
-  dom.composerAttachmentCompress.checked = compressible;
-  dom.composerAttachmentProgress.classList.add('hidden');
-  dom.composerAttachmentProgressBar.style.width = '0%';
-  dom.composerAttachment.classList.remove('hidden');
 }
 
 /** Сбросить «печатает…» для чата, из которого уходим. */
@@ -207,11 +514,16 @@ export function setComposerMode(mode) {
   if (mode.type === 'edit') {
     dom.composerContextTitle.textContent = 'Редактирование';
     dom.messageInput.value = mode.message.text || '';
+    // У редактирования нет вложений: лоток на время правки скрываем,
+    // но файлы не теряем — они вернутся, когда режим снимут.
+    dom.composerAttachment?.classList.add('hidden');
   } else {
     dom.composerContextTitle.textContent = `Ответ ${getSenderName(mode.message.sender)}`;
     dom.messageInput.value = '';
+    if (pendingAttachments.length) dom.composerAttachment?.classList.remove('hidden');
   }
-  dom.composerContextText.textContent = Chat.messageSnippet(mode.message.text, 90);
+  const preview = mode.message.text || Chat.attachmentPreviewText(mode.message);
+  dom.composerContextText.textContent = Chat.messageSnippet(preview, 90);
   autoGrowComposer();
   updateComposerCounter();
   dom.messageInput.focus();
@@ -224,6 +536,7 @@ export function cancelComposerMode() {
   dom.messageInput.value = '';
   restoreDraftIntoComposer(); // вернуть в поле черновик чата
   updateComposerCounter();
+  if (pendingAttachments.length) dom.composerAttachment?.classList.remove('hidden');
 }
 
 /** Авторастягивание поля ввода: от одной строки до 148 px. */
@@ -267,49 +580,113 @@ function notifyTyping() {
   }, 2600);
 }
 
+/**
+ * Загрузить очередь вложений.
+ * Возвращает массив готовых объектов attachment (ошибки показываются в плитках).
+ */
+async function uploadPendingAttachments(chatId) {
+  const queue = pendingAttachments.filter(
+    (item) => item.file && (item.status === 'ready' || item.status === 'error'),
+  );
+  if (!queue.length) return [];
+
+  for (const item of queue) {
+    item.status = 'uploading';
+    item.progress = 0;
+    item.error = '';
+    updateAttachmentTile(item);
+    item.el?.tile.classList.remove('is-error');
+  }
+
+  let results = [];
+  try {
+    results = await Media.uploadAttachments(
+      chatId,
+      queue.map((item) => item.file),
+      {
+        compress: Boolean(dom.composerAttachmentCompress?.checked),
+        onProgress: (percent) => setUploadProgress(percent),
+        onFileProgress: (index, percent) => {
+          const item = queue[index];
+          if (!item) return;
+          item.progress = percent;
+          updateAttachmentTile(item);
+        },
+      },
+    );
+  } catch (error) {
+    for (const item of queue) {
+      item.status = 'error';
+      item.error = error.message || 'Не удалось загрузить';
+      updateAttachmentTile(item);
+    }
+    throw error;
+  }
+
+  const attachments = [];
+  results.forEach((result, index) => {
+    const item = queue[index];
+    if (!item) return;
+    if (result?.error) {
+      item.status = 'error';
+      item.error = result.error.message || 'Не удалось загрузить';
+      updateAttachmentTile(item);
+      return;
+    }
+    item.status = 'done';
+    item.progress = 100;
+    updateAttachmentTile(item);
+    if (result?.attachment) attachments.push(result.attachment);
+  });
+  return attachments;
+}
+
 async function handleSendMessage(event) {
   event.preventDefault();
   if (!state.activeChatId || !state.user || isUploadingAttachment) return;
 
   const text = dom.messageInput.value;
-  const attachmentState = pendingAttachment;
-  if (!text.trim() && !attachmentState) return;
+  const queued = pendingAttachments.filter((item) => item.status !== 'error');
+  if (!text.trim() && !queued.length) return;
 
   const chat = state.chats.get(state.activeChatId);
   if (!Chat.canPostToChat(chat, state.user.uid)) return;
 
   const mode = state.composerMode;
   const chatId = state.activeChatId;
+  const isEdit = mode?.type === 'edit';
+  // Файлы из прошлой неудачной отправки уже лежат в хранилище — повторно их не грузим.
+  const readyAttachments = queued.filter((item) => item.uploaded).map((item) => item.uploaded);
+  const needUpload = queued.some((item) => item.file);
 
-  // Если прикреплён файл — сначала загружаем его в Cloud.ru с отображением прогресса.
-  let uploadedAttachment = null;
-  if (attachmentState && mode?.type !== 'edit') {
-    isUploadingAttachment = true;
-    dom.composerAttachmentProgress.classList.remove('hidden');
-    dom.composerAttachmentProgressBar.style.width = '5%';
-    dom.composerAttachmentCancel.disabled = true;
-    dom.sendBtn.disabled = true;
+  if (isEdit && !text.trim()) return;
+
+  showSendHint('');
+
+  let uploaded = [];
+  if (needUpload && !isEdit) {
+    setBusy(true);
+    setUploadProgress(2);
+    setAttachmentHint('');
     try {
-      uploadedAttachment = await Media.uploadAttachment(chatId, attachmentState.file, {
-        compress: Boolean(attachmentState.compressible && dom.composerAttachmentCompress?.checked),
-        onProgress: (pct) => {
-          dom.composerAttachmentProgressBar.style.width = `${Math.max(5, pct)}%`;
-        },
-      });
+      uploaded = await uploadPendingAttachments(chatId);
     } catch (error) {
       console.error(error);
-      toast(error.message || 'Не удалось загрузить файл', 'error');
-      dom.composerAttachmentProgress.classList.add('hidden');
-      dom.composerAttachmentProgressBar.style.width = '0%';
-      dom.composerAttachmentCancel.disabled = false;
-      dom.sendBtn.disabled = false;
-      isUploadingAttachment = false;
+      toast(error.message || 'Не удалось загрузить файлы', 'error');
+      setUploadProgress(null);
+      setBusy(false);
+      setAttachmentHint('Не получилось загрузить — проверьте файлы и попробуйте снова');
       return;
     }
-    dom.composerAttachmentCancel.disabled = false;
-    dom.sendBtn.disabled = false;
-    isUploadingAttachment = false;
-    clearPendingAttachment();
+    setUploadProgress(null);
+    setBusy(false);
+
+    if (!uploaded.length && !readyAttachments.length) {
+      toast('Не удалось загрузить ни один файл', 'error');
+      return;
+    }
+    const failed = pendingAttachments.filter((item) => item.status === 'error').length;
+    if (failed) setAttachmentHint(`Не загрузилось файлов: ${failed}. Их можно убрать из списка.`);
   }
 
   // Оптимистично очищаем поле; при ошибке вернём текст обратно.
@@ -317,29 +694,37 @@ async function handleSendMessage(event) {
   autoGrowComposer();
   updateComposerCounter();
   clearOwnTyping();
-  if (mode?.type !== 'edit') clearDraft(chatId);
+  if (!isEdit) clearDraft(chatId);
   dom.composerContext.classList.add('hidden');
   state.composerMode = null;
-  if (mode?.type !== 'edit') state.stickToBottom = true;
+  if (!isEdit) state.stickToBottom = true;
+
+  const sentQueued = !isEdit && queued.length > 0;
+  if (sentQueued) clearPendingAttachment();
 
   try {
-    if (mode?.type === 'edit') {
+    if (isEdit) {
       await Chat.editMessage(chatId, mode.message.id, state.user.uid, text);
-    } else if (mode?.type === 'reply') {
-      await Chat.sendMessage(chatId, state.user.uid, text, {
-        attachment: uploadedAttachment,
-        replyTo: {
+    } else {
+      const album = [...readyAttachments, ...uploaded];
+      const options = {};
+      if (album.length === 1) options.attachment = album[0];
+      else if (album.length > 1) options.attachments = album;
+      if (mode?.type === 'reply') {
+        options.replyTo = {
           msgId: mode.message.id,
           sender: mode.message.sender,
-          text: Chat.messageSnippet(mode.message.text || Chat.attachmentPreviewText(mode.message.attachment)),
-        },
-      });
+          text: Chat.messageSnippet(mode.message.text || Chat.attachmentPreviewText(mode.message)),
+        };
+      }
+      await Chat.sendMessage(chatId, state.user.uid, text, options);
       scrollMessagesToBottom({ smooth: false });
-    } else {
-      await Chat.sendMessage(chatId, state.user.uid, text, {
-        attachment: uploadedAttachment,
-      });
-      scrollMessagesToBottom({ smooth: false });
+      if (album.length > 1) {
+        const noun = album.length % 10 >= 2 && album.length % 10 <= 4 && (album.length % 100 < 12 || album.length % 100 > 14)
+          ? 'файла'
+          : 'файлов';
+        showSendHint(`Отправлено: ${album.length} ${noun}`);
+      }
     }
   } catch (error) {
     console.error(error);
@@ -348,20 +733,48 @@ async function handleSendMessage(event) {
     const raw = String(error?.message || '');
     const friendly = raw && !/permission/i.test(raw) && !/^[A-Z_]+:/.test(raw);
     toast(
-      friendly ? raw : (mode?.type === 'edit' ? 'Не удалось изменить сообщение' : 'Не удалось отправить сообщение'),
+      friendly ? raw : (isEdit ? 'Не удалось изменить сообщение' : 'Не удалось отправить сообщение'),
       'error',
     );
     dom.messageInput.value = text;
     autoGrowComposer();
     updateComposerCounter();
-    if (mode?.type !== 'edit') saveDraft(chatId, text);
+    if (!isEdit) saveDraft(chatId, text);
     if (mode) {
       state.composerMode = mode;
       dom.composerContext.classList.remove('hidden');
     }
+    // Если загрузка прошла, а отправка — нет, файлы не теряем: покажем лоток
+    // с уже загруженными вложениями и попробуем отправить снова.
+    if (sentQueued && (uploaded.length || readyAttachments.length)) {
+      setRetryAttachments([...readyAttachments, ...uploaded]);
+    }
   }
 
   dom.messageInput.focus();
+}
+
+/** Вернуть в лоток уже загруженные файлы, если отправка не прошла. */
+function setRetryAttachments(attachments) {
+  clearPendingAttachment();
+  pendingAttachments = attachments.map((attachment) => {
+    const kind = attachmentKind({ type: attachment.mime || '' });
+    return {
+      id: `retry-${pendingSeq += 1}`,
+      file: null,
+      kind,
+      name: attachment.name || 'Файл',
+      size: Number(attachment.size) || 0,
+      objectUrl: null,
+      status: 'done',
+      progress: 100,
+      error: '',
+      uploaded: attachment,
+    };
+  });
+  renderAttachments();
+  setAttachmentHint('Файлы уже загружены в хранилище');
+  showSendHint('Сообщение не отправилось — нажмите «Отправить» ещё раз', { sticky: true });
 }
 
 /** Вставить эмодзи в поле ввода в позицию курсора. */
@@ -390,11 +803,30 @@ function handleEmojiSelect(emoji, context) {
   insertEmojiIntoComposer(emoji);
 }
 
+/** Показать/скрыть экран «Отпустите файлы…». */
+function showDropOverlay(text) {
+  if (!dom.dropOverlay) return;
+  if (dom.dropOverlayText && text) dom.dropOverlayText.textContent = text;
+  dom.dropOverlay.classList.remove('hidden');
+  window.clearTimeout(dropOverlayTimer);
+  dropOverlayTimer = 0;
+}
+
+function hideDropOverlay() {
+  if (!dom.dropOverlay) return;
+  window.clearTimeout(dropOverlayTimer);
+  dropOverlayTimer = window.setTimeout(() => {
+    dom.dropOverlay.classList.add('hidden');
+    if (dom.dropOverlayText) dom.dropOverlayText.textContent = 'Отпустите файлы, чтобы прикрепить их к сообщению';
+  }, 80);
+}
 
 /** Навесить обработчики интерфейса этого модуля. */
 export function initComposer() {
   // --- Панель чата ---
   applyComposerLimits();
+  // Политика медиа нужна для проверки файлов ещё до первой загрузки.
+  Media.fetchMediaPolicy().catch(() => {});
   Emoji.init({ onSelect: handleEmojiSelect });
 
   dom.emojiBtn.addEventListener('click', () => {
@@ -443,7 +875,7 @@ export function initComposer() {
     const files = event.clipboardData?.files;
     if (files && files.length > 0) {
       event.preventDefault();
-      selectAttachmentFile(files[0]);
+      addAttachmentFiles(files);
       return;
     }
     window.setTimeout(autoGrowComposer, 0);
@@ -452,17 +884,31 @@ export function initComposer() {
   if (dom.attachBtn && dom.attachInput) {
     dom.attachBtn.addEventListener('click', () => {
       if (!state.activeChatId || !state.user || isUploadingAttachment) return;
+      // Не даём открыть системный диалог, если места в альбоме уже нет.
+      if (remainingSlots() <= 0) {
+        toast(`К сообщению уже прикреплено ${MAX_ATTACHMENTS_PER_MESSAGE} файлов`, 'error');
+        return;
+      }
       dom.attachInput.click();
     });
     dom.attachInput.addEventListener('change', () => {
-      const file = dom.attachInput.files?.[0];
-      if (file) selectAttachmentFile(file);
+      const files = dom.attachInput.files;
+      if (files && files.length) addAttachmentFiles(files);
+      // Сбрасываем значение, чтобы можно было выбрать те же файлы снова.
+      dom.attachInput.value = '';
     });
   }
 
-  if (dom.composerAttachmentCancel) {
-    dom.composerAttachmentCancel.addEventListener('click', () => {
-      if (!isUploadingAttachment) clearPendingAttachment();
+  if (dom.composerAttachmentsClear) {
+    dom.composerAttachmentsClear.addEventListener('click', () => {
+      if (isUploadingAttachment) return;
+      clearPendingAttachment();
+    });
+  }
+
+  if (dom.composerAttachmentCompress) {
+    dom.composerAttachmentCompress.addEventListener('change', () => {
+      dom.composerAttachmentCompress.dataset.touched = '1';
     });
   }
 
@@ -471,32 +917,48 @@ export function initComposer() {
   if (dropZone && dom.dropOverlay) {
     let dragDepth = 0;
     const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
+    const dropCount = (event) => {
+      const items = event.dataTransfer?.items;
+      if (items && typeof items.length === 'number') {
+        // items виден только при dragenter/dragover; files пуст до drop.
+        const count = Array.from(items).filter((item) => item.kind === 'file').length;
+        if (count) return count;
+      }
+      return event.dataTransfer?.files?.length || 0;
+    };
+    const dropLabel = (count) => {
+      if (!count) return 'Отпустите файлы, чтобы прикрепить их к сообщению';
+      if (count === 1) return 'Отпустите файл, чтобы прикрепить его к сообщению';
+      return `Отпустите ${count} файлов, чтобы прикрепить их к сообщению`;
+    };
     dropZone.addEventListener('dragenter', (event) => {
       if (!state.activeChatId || !hasFiles(event)) return;
       event.preventDefault();
       dragDepth += 1;
-      dom.dropOverlay.classList.remove('hidden');
+      showDropOverlay(dropLabel(dropCount(event)));
     });
     dropZone.addEventListener('dragover', (event) => {
       if (!state.activeChatId || !hasFiles(event)) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'copy';
+      if (dom.dropOverlay.classList.contains('hidden')) {
+        showDropOverlay(dropLabel(dropCount(event)));
+      }
     });
     dropZone.addEventListener('dragleave', (event) => {
       if (!hasFiles(event)) return;
       dragDepth = Math.max(0, dragDepth - 1);
-      if (dragDepth === 0) dom.dropOverlay.classList.add('hidden');
+      if (dragDepth === 0) hideDropOverlay();
     });
     dropZone.addEventListener('drop', (event) => {
       dragDepth = 0;
-      dom.dropOverlay.classList.add('hidden');
+      hideDropOverlay();
       if (!state.activeChatId || !hasFiles(event)) return;
       event.preventDefault();
-      const file = event.dataTransfer?.files?.[0];
-      if (file) selectAttachmentFile(file);
+      const files = event.dataTransfer?.files;
+      if (files && files.length) addAttachmentFiles(files);
     });
   }
 
   dom.composerContextCancel.addEventListener('click', cancelComposerMode);
 }
-

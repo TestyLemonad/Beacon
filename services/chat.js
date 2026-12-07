@@ -1,4 +1,6 @@
-import { notifyMessage } from './push.js?v=26.12.07.06';
+import { notifyMessage } from './push.js?v=26.12.07.07';
+import * as Media from './media.js?v=26.12.07.07';
+import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.07.07';
 /**
  * Beacon — сервис чатов, профилей и сообщений.
  *
@@ -76,7 +78,7 @@ import {
   runTransaction,
   increment,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { auth, db } from '../firebase-config.js?v=26.12.07.06';
+import { auth, db } from '../firebase-config.js?v=26.12.07.07';
 
 /** Сколько сообщений подгружать в историю чата (пагинация). */
 export const MESSAGES_PAGE_SIZE = 50;
@@ -2851,19 +2853,27 @@ export function canVoteInChat(chat, uid, isMember = false) {
  *
  * options.replyTo       — { msgId, sender, text } для ответа на сообщение;
  * options.forwardedFrom — { uid, name } для пересланного сообщения;
- * options.savedFrom     — { chatId, chatTitle, msgId, sender, text } для закладки.
-/** Короткое превью вложения для списка чатов и цитат. */
-export function attachmentPreviewText(attachment) {
-  if (!attachment) return '';
-  const mime = String(attachment.mime || '').toLowerCase();
-  if (mime.startsWith('image/')) return '📷 Фото';
-  if (mime.startsWith('audio/')) return '🎵 Аудио';
-  if (mime.startsWith('video/')) return '🎬 Видео';
-  return `📎 ${attachment.name || 'Файл'}`;
+ * options.savedFrom     — { chatId, chatTitle, msgId, sender, text } для закладки;
+ * options.attachment    — одно вложение { storage, path, name, size, mime };
+ * options.attachments   — альбом: массив таких же объектов (2..MAX_ATTACHMENTS_PER_MESSAGE).
+ *
+ * Одиночное вложение по-прежнему хранится в поле `attachment`, альбом —
+ * в поле `attachments` (массив). Так старые сообщения и правила БД остаются
+ * совместимыми, а превью чата показывает «📷 4 фото».
+ */
+
+/** Короткое превью вложения (или альбома) для списка чатов и цитат. */
+export function attachmentPreviewText(source) {
+  return Media.attachmentsPreviewText(source);
+}
+
+/** Нормализовать вложения сообщения: всегда массив ({ attachment } или { attachments }). */
+export function messageAttachments(message) {
+  return Media.normalizeAttachments(message);
 }
 
 /**
- * Отправить сообщение (текст и/или вложение).
+ * Отправить сообщение (текст, одно вложение или альбом).
  *
  * @returns {Promise<string|null>} id созданного сообщения (null, если нет ни текста, ни вложения)
  */
@@ -2871,24 +2881,30 @@ export async function sendMessage(chatId, senderUid, text, options = {}) {
   if (!chatId || !senderUid) throw new Error('Не указан чат или отправитель');
 
   const body = String(text || '').trim();
-  const attachment = options.attachment || null;
-  if (!body && !attachment) return null;
+  const album = Media.normalizeAttachments({ attachments: options.attachments, attachment: options.attachment });
+  if (album.length > MAX_ATTACHMENTS_PER_MESSAGE) {
+    throw new Error(`За одно сообщение можно отправить не больше ${MAX_ATTACHMENTS_PER_MESSAGE} файлов`);
+  }
+  if (!body && !album.length) return null;
 
   const { maxMessageLength } = getAppConfig();
   if (body.length > maxMessageLength) {
     throw new Error(`Сообщение длиннее ${maxMessageLength} символов`);
   }
+  // Альбом из одного файла храним так же, как раньше: полем attachment.
+  const attachment = album.length === 1 ? album[0] : null;
   assertCooldown('message');
 
   const timestamp = nowSeconds();
   const messageId = push(ref(db, `messages/${chatId}`)).key;
   const message = { sender: senderUid, text: body, timestamp };
   if (attachment) message.attachment = attachment;
+  if (album.length > 1) message.attachments = album;
   if (options.replyTo) message.replyTo = options.replyTo;
   if (options.forwardedFrom) message.forwardedFrom = options.forwardedFrom;
   if (options.savedFrom) message.savedFrom = options.savedFrom;
 
-  const lastText = body || attachmentPreviewText(attachment);
+  const lastText = body || attachmentPreviewText(album);
   const updates = {
     [`messages/${chatId}/${messageId}`]: message,
     [`chats/${chatId}/lastMessage`]: { text: lastText, sender: senderUid, timestamp },
@@ -2942,7 +2958,8 @@ export async function editMessage(chatId, msgId, editorUid, text) {
   const lastSnapshot = await get(query(ref(db, `messages/${chatId}`), limitToLast(1)));
   const last = lastSnapshot.val() || {};
   if (Object.keys(last)[0] === msgId) {
-    updates[`chats/${chatId}/lastMessage/text`] = body;
+    // У сообщения с файлами пустой текст в превью заменяем подписью вложения.
+    updates[`chats/${chatId}/lastMessage/text`] = body || attachmentPreviewText(last[msgId] || {});
   }
 
   await update(ref(db), updates);
@@ -2974,7 +2991,11 @@ export async function deleteMessage(chatId, msgId, deleterUid) {
   const lastSnapshot = await get(query(ref(db, `messages/${chatId}`), limitToLast(1)));
   const entries = Object.entries(lastSnapshot.val() || {});
   const last = entries.length
-    ? { text: entries[0][1].text, sender: entries[0][1].sender, timestamp: entries[0][1].timestamp }
+    ? {
+      text: entries[0][1].text || attachmentPreviewText(entries[0][1]),
+      sender: entries[0][1].sender,
+      timestamp: entries[0][1].timestamp,
+    }
     : null;
   await update(ref(db), { [`chats/${chatId}/lastMessage`]: last });
 }
@@ -3670,12 +3691,16 @@ export async function ensureSavedChat(uid) {
  * Сохранить сообщение в «Избранное»: копия с полем savedFrom,
  * по которому можно вернуться к исходному сообщению.
  */
-export async function saveToFavorites(uid, source, text) {
+export async function saveToFavorites(uid, source, text, files = []) {
   const chatId = await ensureSavedChat(uid);
   const body = String(text || '').trim();
-  if (!body) throw new Error('Нечего сохранять');
+  const list = (Array.isArray(files) ? files : [files]).filter((item) => isValidAttachment(item));
+  // Сохранять можно либо текст, либо вложение (или и то, и другое).
+  if (!body && !list.length) throw new Error('Нечего сохранять');
 
   return sendMessage(chatId, uid, body, {
+    attachment: list.length === 1 ? list[0] : undefined,
+    attachments: list.length > 1 ? list : undefined,
     savedFrom: {
       chatId: source.chatId,
       chatTitle: source.chatTitle || '',

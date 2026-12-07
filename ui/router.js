@@ -1,17 +1,17 @@
-import * as Auth from '../services/auth.js?v=26.12.07.06';
-import * as Chat from '../services/chat.js?v=26.12.07.06';
-import * as Invites from '../services/invites.js?v=26.12.07.06';
-import * as Sessions from '../services/sessions.js?v=26.12.07.06';
-import { hideBannedScreen, renderBlockedList, showBannedScreen, showDeletedScreen } from './access.js?v=26.12.07.06';
-import { clearInviteParamFromUrl, hideBootScreen, hideInviteGateScreen, showAuthScreen, showInviteGateScreen, showOnboardingScreen } from './auth-screen.js?v=26.12.07.06';
-import { renderChatList } from './chat-list.js?v=26.12.07.06';
-import { renderMainPanel } from './chat-view.js?v=26.12.07.06';
-import { dom } from './dom.js?v=26.12.07.06';
-import { askNotificationPermissionAfterLogin } from './notifications.js?v=26.12.07.06';
-import { updateSidebarUser } from './profile-view.js?v=26.12.07.06';
-import { applyDeepLink, renderSearchResults } from './search.js?v=26.12.07.06';
-import { state } from './state.js?v=26.12.07.06';
-import { ensureSessionStarted, scheduleLoginIndexBackfill, startChatListSubscriptions, startSubscriptions, teardownSubscriptions } from './subscriptions.js?v=26.12.07.06';
+import * as Auth from '../services/auth.js?v=26.12.07.07';
+import * as Chat from '../services/chat.js?v=26.12.07.07';
+import * as Invites from '../services/invites.js?v=26.12.07.07';
+import * as Sessions from '../services/sessions.js?v=26.12.07.07';
+import { hideBannedScreen, renderBlockedList, showBannedScreen, showDeletedScreen } from './access.js?v=26.12.07.07';
+import { clearInviteParamFromUrl, hideBootScreen, hideInviteGateScreen, showAuthScreen, showInviteGateScreen, showOnboardingScreen } from './auth-screen.js?v=26.12.07.07';
+import { renderChatList } from './chat-list.js?v=26.12.07.07';
+import { renderMainPanel } from './chat-view.js?v=26.12.07.07';
+import { dom } from './dom.js?v=26.12.07.07';
+import { askNotificationPermissionAfterLogin } from './notifications.js?v=26.12.07.07';
+import { updateSidebarUser } from './profile-view.js?v=26.12.07.07';
+import { applyDeepLink, renderSearchResults } from './search.js?v=26.12.07.07';
+import { state } from './state.js?v=26.12.07.07';
+import { ensureSessionStarted, scheduleLoginIndexBackfill, startChatListSubscriptions, startSubscriptions, teardownSubscriptions } from './subscriptions.js?v=26.12.07.07';
 
 /**
  * Маршрутизация по состоянию авторизации

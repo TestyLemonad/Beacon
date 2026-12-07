@@ -315,6 +315,27 @@
           "uid": "user2_id",
           "name": "Игнат Береговой"
         }
+      },
+      "msg_8": {
+        "sender": "user3_id",
+        "text": "Смотрите, что нашёл на причале",
+        "timestamp": 1728724080,
+        "attachments": [
+          {
+            "storage": "s3",
+            "path": "2026/12/6f1c2a9e-2b1d-4c33-9a7e-5d0f1188aa10.webp",
+            "name": "beacon-1.jpg",
+            "size": 132400,
+            "mime": "image/webp"
+          },
+          {
+            "storage": "s3",
+            "path": "2026/12/7a2d3b0f-3c2e-4d44-8b8f-6e1a2299bb21.webp",
+            "name": "beacon-2.jpg",
+            "size": 118900,
+            "mime": "image/webp"
+          }
+        ]
       }
     },
     "channel_1": {

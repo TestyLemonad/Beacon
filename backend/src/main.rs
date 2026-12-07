@@ -9,6 +9,8 @@ use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 
 const MAX_FILE_SIZE: u64 = 52_428_800; // 50 MiB
+/// Сколько файлов можно запросить одним пакетным presign (альбом сообщения).
+const MAX_FILES_PER_PRESIGN: usize = 10;
 const PRESIGN_EXPIRY_SECS: u32 = 300; // 5 minutes
 // Вход по @username: общий темп запросов, окно и лимит на ключ (IP или username).
 const LOGIN_GLOBAL_INTERVAL: Duration = Duration::from_millis(100);
@@ -265,7 +267,26 @@ fn sanitize_ext(file_name: &str, content_type: &str, policy: &MediaPolicy) -> Re
     Ok(ext_from_mime(content_type).to_owned())
 }
 
+/// Короткая подпись вложения для push-уведомления.
+/// У альбома (`attachments`: массив) считаем файлы и показываем их число.
 fn attachment_preview(msg: &Value) -> &'static str {
+    if let Some(items) = msg["attachments"].as_array() {
+        if !items.is_empty() {
+            let images = items.iter().filter(|item| {
+                item["mime"].as_str().is_some_and(|mime| mime.starts_with("image/"))
+            }).count();
+            return if images == items.len() {
+                match items.len() {
+                    1 => "📷 Фото",
+                    2 => "📷 2 фото",
+                    3 => "📷 3 фото",
+                    _ => "📷 Альбом",
+                }
+            } else {
+                "📎 Файлы"
+            };
+        }
+    }
     let mime = msg["attachment"]["mime"].as_str().unwrap_or("");
     if mime.starts_with("image/") {
         "📷 Фото"
@@ -449,13 +470,54 @@ struct Notify {
     message_id: String,
 }
 
+/// Один файл альбома в пакетном запросе.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PresignFile {
+    file_name: String,
+    content_type: String,
+    file_size: u64,
+}
+
+/// Тело /api/presign-upload.
+///
+/// Новый формат — `files: [ { fileName, contentType, fileSize } ]` (один запрос
+/// на весь альбом). Старый одиночный формат с полями верхнего уровня остаётся
+/// ради совместимости: клиент, который ещё не обновился, продолжает работать.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PresignRequest {
     chat_id: String,
-    file_name: String,
-    content_type: String,
-    file_size: u64,
+    #[serde(default)]
+    file_name: Option<String>,
+    #[serde(default)]
+    content_type: Option<String>,
+    #[serde(default)]
+    file_size: Option<u64>,
+    #[serde(default)]
+    files: Option<Vec<PresignFile>>,
+}
+
+impl PresignRequest {
+    /// Список файлов к загрузке: пакет `files` или одно поле старого формата.
+    fn into_files(self) -> Result<(String, Vec<PresignFile>)> {
+        let files = match (self.files, self.file_name) {
+            (Some(files), None) => files,
+            (None, Some(file_name)) => vec![PresignFile {
+                file_name,
+                content_type: self.content_type.unwrap_or_default(),
+                file_size: self.file_size.unwrap_or(0),
+            }],
+            _ => return Err((StatusCode::BAD_REQUEST, "Send either files or a single file")),
+        };
+        if files.is_empty() {
+            return Err((StatusCode::BAD_REQUEST, "No files requested"));
+        }
+        if files.len() > MAX_FILES_PER_PRESIGN {
+            return Err((StatusCode::PAYLOAD_TOO_LARGE, "Too many files in one request"));
+        }
+        Ok((self.chat_id, files))
+    }
 }
 
 fn member(chat: &Value, uid: &str) -> bool {
@@ -476,22 +538,29 @@ async fn presign_upload(
     body: Bytes,
 ) -> Result<Json<Value>> {
     let req: PresignRequest = parse_json_body(&body)?;
+    let (chat_id, files) = req.into_files()?;
     let _permit = s.slots.try_acquire().map_err(|_| (StatusCode::TOO_MANY_REQUESTS, "Busy"))?;
     let Some(bucket) = s.s3.as_ref() else {
         return Err((StatusCode::SERVICE_UNAVAILABLE, "S3 storage is not configured"));
     };
     let uid = s.uid(&headers).await?;
-    if !valid_id(&req.chat_id) {
+    if !valid_id(&chat_id) {
         return Err((StatusCode::BAD_REQUEST, "Invalid chatId"));
     }
     let policy = s.media_policy().await;
-    if req.file_size == 0 || req.file_size > policy.max_file_size {
-        return Err((StatusCode::PAYLOAD_TOO_LARGE, "File size exceeds allowed limit"));
+    // Проверяем весь альбом до запроса в Firebase: ни одного лишнего вызова.
+    let mut extensions = Vec::with_capacity(files.len());
+    for file in &files {
+        if file.file_size == 0 || file.file_size > policy.max_file_size {
+            return Err((StatusCode::PAYLOAD_TOO_LARGE, "File size exceeds allowed limit"));
+        }
+        if file.file_name.is_empty() || file.file_name.len() > 255 {
+            return Err((StatusCode::BAD_REQUEST, "Invalid fileName"));
+        }
+        extensions.push(sanitize_ext(&file.file_name, &file.content_type, &policy)?);
     }
-    if req.file_name.is_empty() || req.file_name.len() > 255 {
-        return Err((StatusCode::BAD_REQUEST, "Invalid fileName"));
-    }
-    let ext = sanitize_ext(&req.file_name, &req.content_type, &policy)?;
+    // Один альбом — один запрос на пользователя, поэтому пакет не «съедает»
+    // несколько окон лимита и не растягивает отправку на секунды.
     {
         let mut rate = s.presign_rate.lock().await;
         rate.retain(|_, t| t.elapsed() < s.rate_window);
@@ -502,7 +571,7 @@ async fn presign_upload(
     }
     let token = s.access().await?;
     s.check_active_user(&uid, &token).await?;
-    let chat = s.read(&format!("chats/{}", req.chat_id), &token).await?;
+    let chat = s.read(&format!("chats/{}", chat_id), &token).await?;
     if !member(&chat, &uid) {
         return Err(forbidden());
     }
@@ -510,15 +579,28 @@ async fn presign_upload(
     // не ограничивает тело запроса. Жёсткое ограничение — на стороне хранилища
     // (bucket policy) либо переход на presigned POST с content-length-range.
     let (year, month) = utc_year_month(now());
-    let path = format!("{year:04}/{month:02}/{}.{ext}", Uuid::new_v4());
-    let upload_url = bucket
-        .presign_put(&path, s.presign_expiry_secs, None, None)
-        .await
-        .map_err(|_| (StatusCode::BAD_GATEWAY, "Failed to generate presigned URL"))?;
+    let mut uploads = Vec::with_capacity(files.len());
+    for ext in extensions {
+        let path = format!("{year:04}/{month:02}/{}.{ext}", Uuid::new_v4());
+        let upload_url = bucket
+            .presign_put(&path, s.presign_expiry_secs, None, None)
+            .await
+            .map_err(|_| (StatusCode::BAD_GATEWAY, "Failed to generate presigned URL"))?;
+        uploads.push(json!({
+            "uploadUrl": upload_url,
+            "path": path,
+            "storage": "s3"
+        }));
+    }
+    // Ответ отдаём в двух формах сразу: `uploads` для нового клиента и
+    // поля первого файла сверху — для старых сборок сайта, которые ещё
+    // читают { uploadUrl, path, storage } и могут быть открыты в соседней вкладке.
+    let first = uploads[0].clone();
     Ok(Json(json!({
-        "uploadUrl": upload_url,
-        "path": path,
-        "storage": "s3"
+        "uploads": uploads,
+        "uploadUrl": first["uploadUrl"].clone(),
+        "path": first["path"].clone(),
+        "storage": first["storage"].clone(),
     })))
 }
 
@@ -711,7 +793,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let s3 = init_s3()?;
     let policy_path = PathBuf::from(env::var("MEDIA_POLICY_PATH").unwrap_or_else(|_| "./media-policy.json".into()));
     // Лимиты API: всё, что можно менять без пересборки, читается из окружения.
-    let body_limit = env_bounded("API_BODY_LIMIT_BYTES", 4096, 1024, 65_536) as usize;
+    let body_limit = env_bounded("API_BODY_LIMIT_BYTES", 16_384, 1024, 65_536) as usize;
     let max_concurrent = env_bounded("API_MAX_CONCURRENT", 2, 1, 32) as usize;
     let rate_window = Duration::from_secs(env_bounded("API_RATE_LIMIT_SECS", 2, 1, 60));
     let presign_expiry_secs = env_bounded("PRESIGN_EXPIRY_SECS", PRESIGN_EXPIRY_SECS as u64, 60, 3600) as u32;
@@ -821,6 +903,38 @@ mod tests {
         assert_eq!(notify.chat_id, "chat_1");
         assert_eq!(notify.message_id, "msg_1");
     }
+    #[test] fn album_presign_accepts_batch_and_single() {
+        let batch: PresignRequest = parse_json_body(
+            br#"{"chatId":"chat_1","files":[{"fileName":"a.webp","contentType":"image/webp","fileSize":10},{"fileName":"b.pdf","contentType":"application/pdf","fileSize":20}]}"#,
+        )
+        .unwrap();
+        let (chat_id, files) = batch.into_files().unwrap();
+        assert_eq!(chat_id, "chat_1");
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[1].file_name, "b.pdf");
+
+        let single: PresignRequest = parse_json_body(
+            br#"{"chatId":"chat_1","fileName":"photo.webp","contentType":"image/webp","fileSize":42}"#,
+        )
+        .unwrap();
+        let (_, files) = single.into_files().unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].file_size, 42);
+    }
+    #[test] fn album_presign_rejects_bad_batches() {
+        for body in [
+            r#"{"chatId":"chat_1"}"#.to_string(),
+            r#"{"chatId":"chat_1","files":[]}"#.to_string(),
+            r#"{"chatId":"chat_1","fileName":"a.webp","files":[]}"#.to_string(),
+            format!(
+                r#"{{"chatId":"chat_1","files":[{}]}}"#,
+                vec![r#"{"fileName":"a.webp","contentType":"image/webp","fileSize":1}"#; MAX_FILES_PER_PRESIGN + 1].join(",")
+            ),
+        ] {
+            let request: PresignRequest = parse_json_body(body.as_bytes()).unwrap();
+            assert!(request.into_files().is_err(), "accepted {body}");
+        }
+    }
     #[tokio::test]
     async fn cors_preflight_allows_standard_json_and_authorization() {
         let app = Router::new()
@@ -902,6 +1016,17 @@ mod tests {
         assert!(sanitize_ext("script.sh", "application/x-sh", &policy).is_err());
         assert_eq!(sanitize_ext("photo.webp", "image/webp", &policy).unwrap(), "webp");
         assert_eq!(sanitize_ext("noext", "application/pdf", &policy).unwrap(), "pdf");
+    }
+    #[test] fn previews_albums() {
+        assert_eq!(
+            attachment_preview(&json!({"attachments":[{"mime":"image/webp"},{"mime":"image/jpeg"}]})),
+            "📷 2 фото"
+        );
+        assert_eq!(
+            attachment_preview(&json!({"attachments":[{"mime":"image/webp"},{"mime":"application/pdf"}]})),
+            "📎 Файлы"
+        );
+        assert_eq!(attachment_preview(&json!({"attachments":[]})), "Новое сообщение");
     }
     #[test] fn previews_attachments() {
         assert_eq!(attachment_preview(&json!({"attachment":{"mime":"image/webp"}})), "📷 Фото");

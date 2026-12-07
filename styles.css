@@ -5113,48 +5113,36 @@ html[data-theme='light'] .call-stage:not(.mode-video) {
 /* ============================================================
  *  Медиавложения: композер, drag-and-drop, лента, лайтбокс
  * ============================================================ */
+
+/* ---------- Лоток выбранных вложений (альбом, как в Telegram) ---------- */
 .composer-attachment {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elevated, var(--bg-panel));
+  animation: composer-attachment-in 0.16s ease;
+}
+@keyframes composer-attachment-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.composer-attachment-head {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 14px;
-  border-top: 1px solid var(--border);
-  background: var(--bg-elevated, var(--bg-panel));
+  min-height: 18px;
 }
-.composer-attachment-thumb {
-  width: 44px;
-  height: 44px;
-  border-radius: 8px;
-  overflow: hidden;
-  background: var(--bg-input);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 20px;
-  flex-shrink: 0;
-}
-.composer-attachment-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.composer-attachment-info {
+.composer-attachment-title {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.composer-attachment-name {
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.composer-attachment-meta {
-  font-size: 11.5px;
-  color: var(--text-muted);
 }
 .composer-attachment-compress {
   display: inline-flex;
@@ -5163,22 +5151,291 @@ html[data-theme='light'] .call-stage:not(.mode-video) {
   font-size: 12px;
   color: var(--text-muted);
   cursor: pointer;
-  margin-top: 2px;
   user-select: none;
+  flex-shrink: 0;
 }
+.composer-attachment-compress input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.composer-attachment-clear {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.composer-attachment-clear:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.composer-attachments-list {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 2px 4px;
+  margin: -2px -2px -4px;
+  scrollbar-width: thin;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+.composer-attachments-list::-webkit-scrollbar {
+  height: 5px;
+}
+.composer-attachments-list::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+.composer-attachments-list:empty {
+  display: none;
+}
+/* В альбоме плитки чуть компактнее — в лоток влезает больше файлов. */
+.composer-attachments-list.is-many .composer-file {
+  width: 96px;
+  height: 96px;
+}
+
+/* Плитка одного вложения */
+.composer-file {
+  position: relative;
+  flex: 0 0 auto;
+  width: 108px;
+  height: 108px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  scroll-snap-align: start;
+  animation: composer-file-in 0.18s ease;
+}
+@keyframes composer-file-in {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+.composer-file.is-thumb {
+  cursor: zoom-in;
+}
+.composer-file.is-thumb:hover img {
+  transform: scale(1.04);
+}
+.composer-file > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.22s ease;
+}
+.composer-file-shade {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.composer-file.is-thumb:hover .composer-file-shade {
+  opacity: 1;
+}
+.composer-file-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(12, 12, 12, 0.62);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(4px);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+.composer-file-remove:hover:not(:disabled) {
+  background: var(--danger, #ff6b6b);
+  transform: scale(1.08);
+}
+.composer-file-remove:disabled {
+  opacity: 0.4;
+}
+
+/* Кольцо прогресса поверх плитки (conic-gradient по переменной --p) */
+.composer-file-progress {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 10, 14, 0.45);
+  pointer-events: none;
+}
+.composer-file.is-uploading .composer-file-progress {
+  display: flex;
+}
+.composer-file.is-uploading .composer-file-progress::after {
+  content: '';
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background:
+    conic-gradient(var(--accent, #ffb84d) calc(var(--p, 0) * 1%), rgba(255, 255, 255, 0.18) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+}
+.composer-file.is-done .composer-file-progress {
+  display: none;
+}
+.composer-file-status {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 1;
+  padding: 2px 6px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: #fff;
+  background: rgba(8, 10, 14, 0.55);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  pointer-events: none;
+}
+.composer-file.is-uploading .composer-file-status,
+.composer-file.is-done .composer-file-status {
+  opacity: 1;
+}
+.composer-file.is-done .composer-file-status {
+  color: #9ff0a6;
+  font-size: 13px;
+}
+.composer-file.is-error {
+  border-color: rgba(255, 107, 107, 0.7);
+}
+.composer-file.is-error .composer-file-status {
+  opacity: 1;
+  background: rgba(150, 30, 30, 0.88);
+  white-space: normal;
+  line-height: 1.15;
+  max-height: 100%;
+  overflow: hidden;
+}
+.composer-file.is-error .composer-file-remove {
+  background: rgba(150, 30, 30, 0.9);
+}
+
+/* Не-изображения: карточка с иконкой и именем */
+.composer-file-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+  background:
+    linear-gradient(160deg, rgba(255, 184, 77, 0.14), transparent 62%),
+    var(--bg-input);
+  color: var(--text);
+}
+.composer-file-glyph {
+  font-size: 26px;
+  line-height: 1;
+}
+.composer-file-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.composer-file-name {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
+  max-height: 2.5em;
+  overflow: hidden;
+  word-break: break-word;
+}
+.composer-file-meta {
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Прогресс всего альбома */
 .composer-attachment-progress {
   height: 4px;
   width: 100%;
   background: var(--bg-input);
   border-radius: 999px;
   overflow: hidden;
-  margin-top: 4px;
 }
 .composer-attachment-progress-bar {
   height: 100%;
   width: 0%;
-  background: var(--accent, #ffb84d);
-  transition: width 0.12s ease;
+  background: linear-gradient(90deg, var(--accent-strong, #ffa726), var(--accent, #ffb84d));
+  transition: width 0.14s ease;
+}
+.composer-attachment-hint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+/* Подсказка над полем ввода: «Отправлено: 4 файла», «не отправилось» */
+.composer-send-hint {
+  padding: 5px 18px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  border-top: 1px solid var(--border);
+  animation: composer-attachment-in 0.16s ease;
+}
+.composer-send-hint:empty {
+  display: none;
+}
+
+/* Пока идёт загрузка — приглушаем поле ввода */
+body.composer-uploading .composer {
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+@media (max-width: 560px) {
+  .composer-attachment {
+    padding: 8px 10px 10px;
+    gap: 6px;
+  }
+  .composer-file {
+    width: 88px;
+    height: 88px;
+    border-radius: 10px;
+  }
+  .composer-attachment-compress span {
+    display: none;
+  }
+}
+@media (min-width: 1400px) {
+  .composer-file {
+    width: 120px;
+    height: 120px;
+  }
 }
 
 .drop-overlay {
@@ -5247,6 +5504,121 @@ html[data-theme='light'] .call-stage:not(.mode-video) {
 }
 .bubble-attachment:last-of-type {
   margin-bottom: 2px;
+}
+
+/* --- Альбом: несколько фото/видео в одном сообщении (сетка как в Telegram) --- */
+.bubble-album {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(420px, 74vw);
+}
+.bubble-album-grid {
+  display: grid;
+  gap: 3px;
+  grid-template-columns: 1fr 1fr;
+  grid-auto-rows: minmax(0, 1fr);
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: 440px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--bg-input);
+}
+.bubble-album-grid.count-1 {
+  grid-template-columns: 1fr;
+  aspect-ratio: auto;
+}
+.bubble-album-grid.count-2 {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr;
+  aspect-ratio: 3 / 2;
+}
+.bubble-album-grid.count-3 {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+.bubble-album-grid.count-3 > :first-child {
+  grid-row: span 2;
+}
+.bubble-album-grid.count-4 {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+}
+.bubble-album-tile {
+  position: relative;
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  background: var(--bg-hover);
+  line-height: 0;
+  cursor: zoom-in;
+}
+.bubble-album-tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(128, 128, 128, 0.12);
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  pointer-events: none;
+}
+.bubble-album-tile.is-loading::after {
+  opacity: 1;
+}
+.bubble-album-tile:hover::after {
+  opacity: 0.1;
+}
+.bubble-album-tile img,
+.bubble-album-tile video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  max-height: none;
+  border-radius: 0;
+  background: #000;
+}
+.bubble-album-grid.count-1 .bubble-album-tile img {
+  max-height: 440px;
+  object-fit: contain;
+  background: var(--bg-input);
+}
+.bubble-album-tile.is-video {
+  cursor: default;
+}
+.bubble-album-tile.is-video video {
+  object-fit: contain;
+}
+.bubble-album-more {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.56);
+  color: #fff;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
+  backdrop-filter: blur(1px);
+}
+.bubble-album-more.hidden {
+  display: none;
+}
+@media (max-width: 560px) {
+  .bubble-album {
+    width: min(86vw, 420px);
+  }
+  .bubble-album-grid {
+    max-height: 360px;
+  }
 }
 .attachment-image-btn {
   display: block;
@@ -5497,4 +5869,29 @@ html[data-theme='light'] .call-stage:not(.mode-video) {
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* ============================================================
+   Кнопка «Прикрепить»: акцент, когда файлы уже выбраны,
+   и подсветка цели при перетаскивании над композером.
+   ============================================================ */
+.composer-icon-btn.has-attachments {
+  color: var(--accent, #ffb84d);
+  background: rgba(255, 184, 77, 0.14);
+  position: relative;
+}
+.composer-icon-btn.has-attachments::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent, #ffb84d);
+  box-shadow: 0 0 0 2px var(--bg-elevated);
+}
+.composer-icon-btn.has-attachments:hover:not(:disabled) {
+  background: rgba(255, 184, 77, 0.22);
+  color: var(--accent-strong, #ffa726);
 }

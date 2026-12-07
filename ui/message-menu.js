@@ -1,12 +1,12 @@
-import * as Chat from '../services/chat.js?v=26.12.07.06';
-import * as Emoji from '../emoji.js?v=26.12.07.06';
-import { sortedChats } from './chat-list.js?v=26.12.07.06';
-import { setComposerMode } from './composer.js?v=26.12.07.06';
-import { dom } from './dom.js?v=26.12.07.06';
-import { openCommentsModal } from './extras.js?v=26.12.07.06';
-import { adminRightsOn, applyChatAvatar, buildNameWithStatus, chatItemStatus, createIcon, getChatTitle, getSenderName } from './profile-view.js?v=26.12.07.06';
-import { state } from './state.js?v=26.12.07.06';
-import { REACTIONS_TOP, createEl, toast } from './utils.js?v=26.12.07.06';
+import * as Chat from '../services/chat.js?v=26.12.07.07';
+import * as Emoji from '../emoji.js?v=26.12.07.07';
+import { sortedChats } from './chat-list.js?v=26.12.07.07';
+import { setComposerMode } from './composer.js?v=26.12.07.07';
+import { dom } from './dom.js?v=26.12.07.07';
+import { openCommentsModal } from './extras.js?v=26.12.07.07';
+import { adminRightsOn, applyChatAvatar, buildNameWithStatus, chatItemStatus, createIcon, getChatTitle, getSenderName } from './profile-view.js?v=26.12.07.07';
+import { state } from './state.js?v=26.12.07.07';
+import { REACTIONS_TOP, createEl, toast } from './utils.js?v=26.12.07.07';
 
 /**
  * Меню сообщения: реакции, ответ, правка, пересылка, закреп, удаление
@@ -135,7 +135,7 @@ function renderMsgMenuActions(message) {
   });
 
   // «Избранное»: закладка на сообщение (идея 20).
-  if (chat?.type !== 'saved' && (message.text || message.poll)) {
+  if (chat?.type !== 'saved' && (message.text || message.poll || Chat.messageAttachments(message).length)) {
     add('saved', 'В избранное', () => {
       closeMsgMenu();
       saveMessageToFavorites(message);
@@ -337,7 +337,14 @@ async function forwardMessageTo(chatId) {
         forwardedFrom,
       });
     } else {
-      await Chat.sendMessage(chatId, state.user.uid, message.text, { forwardedFrom });
+      // Вложения пересылаем как ссылки на те же объекты в хранилище:
+      // заново их не загружаем, у нового сообщения свой id.
+      const attachments = Chat.messageAttachments(message);
+      await Chat.sendMessage(chatId, state.user.uid, message.text, {
+        forwardedFrom,
+        attachment: attachments.length === 1 ? attachments[0] : undefined,
+        attachments: attachments.length > 1 ? attachments : undefined,
+      });
     }
     toast('Переслано', 'success');
   } catch (error) {
@@ -350,7 +357,11 @@ async function forwardMessageTo(chatId) {
 async function saveMessageToFavorites(message) {
   if (!state.user || !state.activeChatId) return;
   const chat = state.chats.get(state.activeChatId) || null;
-  const text = message.text || (message.poll ? '📊 ' + (message.poll.question || '') : '');
+  const attachments = Chat.messageAttachments(message);
+  // Подпись альбома в «Избранное» не копируем: там остаётся сам файл и текст.
+  const text = message.text
+    || (message.poll ? '📊 ' + (message.poll.question || '') : '')
+    || (attachments.length ? '' : Chat.attachmentPreviewText(message));
 
   try {
     await Chat.saveToFavorites(
@@ -363,6 +374,7 @@ async function saveMessageToFavorites(message) {
         text: Chat.messageSnippet(text, 90),
       },
       text,
+      attachments,
     );
     toast('Сохранено в «Избранное»', 'success');
   } catch (error) {
