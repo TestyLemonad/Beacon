@@ -9,10 +9,10 @@
  *   enabled  — переключатель «Администрирование → Публичная статистика»;
  *   minutes  — как часто пересчитывать, в минутах.
  */
-import * as Chat from '../services/chat.js?v=26.12.02.05';
-import * as Stats from '../services/stats.js?v=26.12.02.05';
-import { state } from './state.js?v=26.12.02.05';
-import { toast } from './utils.js?v=26.12.02.05';
+import * as Chat from '../services/chat.js?v=26.12.07.04';
+import * as Stats from '../services/stats.js?v=26.12.07.04';
+import { state } from './state.js?v=26.12.07.04';
+import { toast } from './utils.js?v=26.12.07.04';
 
 /** Пауза перед первой публикацией после входа: не мешаем загрузке чатов. */
 const START_DELAY_MS = 3000;

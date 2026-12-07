@@ -1,16 +1,16 @@
-import * as Chat from '../services/chat.js?v=26.12.02.05';
-import * as Emoji from '../emoji.js?v=26.12.02.05';
-import { renderBlockedList } from './access.js?v=26.12.02.05';
-import { renderArchiveList, renderChatList } from './chat-list.js?v=26.12.02.05';
-import { renderChatMenu } from './chat-menu.js?v=26.12.02.05';
-import { renderSettingsAdmins, renderSettingsMembers, settingsChatId } from './chat-settings.js?v=26.12.02.05';
-import { renderMainPanel } from './chat-view.js?v=26.12.02.05';
-import { dom } from './dom.js?v=26.12.02.05';
-import { renderComments } from './extras.js?v=26.12.02.05';
-import { openForwardModal } from './message-menu.js?v=26.12.02.05';
-import { renderSearchResults } from './search.js?v=26.12.02.05';
-import { state } from './state.js?v=26.12.02.05';
-import { avatarColor, createEl, formatLastSeen, plural } from './utils.js?v=26.12.02.05';
+import * as Chat from '../services/chat.js?v=26.12.07.04';
+import * as Emoji from '../emoji.js?v=26.12.07.04';
+import { renderBlockedList } from './access.js?v=26.12.07.04';
+import { renderArchiveList, renderChatList } from './chat-list.js?v=26.12.07.04';
+import { renderChatMenu } from './chat-menu.js?v=26.12.07.04';
+import { renderSettingsAdmins, renderSettingsMembers, settingsChatId } from './chat-settings.js?v=26.12.07.04';
+import { renderMainPanel } from './chat-view.js?v=26.12.07.04';
+import { dom } from './dom.js?v=26.12.07.04';
+import { renderComments } from './extras.js?v=26.12.07.04';
+import { openForwardModal } from './message-menu.js?v=26.12.07.04';
+import { renderSearchResults } from './search.js?v=26.12.07.04';
+import { state } from './state.js?v=26.12.07.04';
+import { avatarColor, createEl, formatLastSeen, plural } from './utils.js?v=26.12.07.04';
 
 /**
  * Профили, аватарки, статусы и шапка чата
