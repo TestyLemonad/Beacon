@@ -20,6 +20,8 @@
   <meta name="theme-color" content="#121212" />
   <!-- Запрещаем эвристическое кеширование, чтобы браузер всегда брал свежие модули -->
   <meta http-equiv="Cache-Control" content="no-cache" />
+  <!-- Не отправляем Referer наружу: в адресе может быть ?invite_code= и другие параметры -->
+  <meta name="referrer" content="no-referrer" />
 
   <link rel="stylesheet" href="styles.css?v=26.12.07.07" />
 

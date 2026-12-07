@@ -11,13 +11,20 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # Actions pinned to full commit SHAs (supply-chain hardening).
+      # v4 -> 11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # v4 -> 49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - run: node tools/test-push.mjs
-      - uses: dtolnay/rust-toolchain@stable
+      # stable branch -> 39008827e6b4319a349e9a42dfc90579dd25f1ca
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
+          toolchain: stable
           targets: x86_64-unknown-linux-musl
       - run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: test -f backend/Cargo.lock || cargo generate-lockfile --manifest-path backend/Cargo.toml
@@ -94,12 +101,14 @@ jobs:
           printf 'Rust build commit: %s\nCloudPub CLI version: %s\nCloudPub CLI source: %s\n' \
             "$GITHUB_SHA" "${cloudpub_version:-$clo_version}" "$cloudpub_url" > deploy-artifact/VERSIONS.txt
           (cd deploy-artifact && sha256sum beacon-api clo > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      # v4 -> ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: beacon-api-linux-amd64
           path: deploy-artifact/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      # v4 -> ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: cargo-lockfiles
           path: |
