@@ -1,4 +1,4 @@
-import { disablePush } from './push.js?v=26.12.07.04';
+import { disablePush } from './push.js?v=26.12.07.05';
 /**
  * Beacon — сервис авторизации.
  *
@@ -29,9 +29,9 @@ import {
   onAuthStateChanged,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js';
 import { ref, get, set, update, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { auth, db } from '../firebase-config.js?v=26.12.07.04';
-import { apiUrl } from '../push-config.js?v=26.12.07.04';
-import { hasInviteGrant } from './invites.js?v=26.12.07.04';
+import { auth, db } from '../firebase-config.js?v=26.12.07.05';
+import { apiUrl } from '../push-config.js?v=26.12.07.05';
+import { hasInviteGrant } from './invites.js?v=26.12.07.05';
 
 /** Провайдер входа через Google (только email + вход, без профиля). */
 const googleProvider = new GoogleAuthProvider();

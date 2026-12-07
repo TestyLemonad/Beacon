@@ -21,9 +21,12 @@
  * в styles.css): он не перехватывает мышь и касания (`pointer-events: none`),
  * учитывает плотность пикселей не выше 2× и останавливается, пока вкладка
  * скрыта.
+ *
+ * CSS импортировать в JS нельзя: браузер грузит модули по MIME-типу
+ * JavaScript и отвергает модуль, который тянет за собой .css. Поэтому
+ * стили снега добавляются тегом <link> из самого кода (см. ensureStyles) —
+ * именно после того, как флаги подтвердили, что снег включён.
  */
-
-import './styles.css?v=26.12.07.04';
 
 /** Скорость и размеры подобраны так, чтобы снег был заметным, но не мешал. */
 const MIN_FLAKES = 40;
@@ -37,6 +40,15 @@ const MAX_FLAKES_TOUCH = 120;
 const SNOW_FLAG = '.snow';
 /** Имя файла-выключателя в директории страницы. */
 const NO_SNOW_FLAG = '.nosnow';
+/**
+ * Адрес styles.css рядом с модулем. Версию берём у самого snow.js из `?v=`:
+ * tools/version.mjs проставляет её же, поэтому кеш стилей совпадает с кешем кода.
+ */
+const STYLES_HREF = (() => {
+  const href = new URL('./styles.css', import.meta.url);
+  href.search = new URL(import.meta.url).search;
+  return href.href;
+})();
 
 /** Случайное число в диапазоне [min, max). */
 function rand(min, max) {
@@ -213,6 +225,26 @@ function startSnow() {
   };
 }
 
+/** Подключить styles.css, если страница его ещё не подключила. */
+function ensureStyles() {
+  if (document.querySelector('link[data-snow-styles]') != null) return;
+  // Общий файл стилей уже мог прийти с любой версией в ?v= — второй запрос
+  // не нужен, поэтому сравниваем только путь.
+  const existing = [...document.querySelectorAll('link[rel="stylesheet"]')].some((link) => {
+    try {
+      return new URL(link.href, document.baseURI).pathname.endsWith('/styles.css');
+    } catch {
+      return false;
+    }
+  });
+  if (existing) return;
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = STYLES_HREF;
+  link.dataset.snowStyles = '';
+  document.head.append(link);
+}
+
 let started = false;
 
 /** Проверить флаги и, если можно, включить снег. Повторный вызов ничего не делает. */
@@ -223,6 +255,8 @@ export async function initSnow() {
   }
   if (started || !(await snowAllowed())) return;
   started = true;
+  // Стили нужны только когда снег действительно включён.
+  ensureStyles();
   // Маркер на <html> не даёт второй копии модуля включить снег ещё раз —
   // на случай, если страница подключит snow.js дважды.
   const root = document.documentElement;
