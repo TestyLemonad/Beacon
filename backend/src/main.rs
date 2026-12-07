@@ -897,7 +897,11 @@ mod tests {
         )
         .unwrap();
         assert_eq!(request.chat_id, "chat_1");
-        assert_eq!(request.file_size, 42);
+        // Старый одиночный формат: поля верхнего уровня стали Option,
+        // чтобы в том же теле мог прийти пакет `files`.
+        assert_eq!(request.file_size, Some(42));
+        assert_eq!(request.content_type.as_deref(), Some("image/webp"));
+        assert!(request.files.is_none());
 
         let notify: Notify = parse_json_body(br#"{"chatId":"chat_1","messageId":"msg_1"}"#).unwrap();
         assert_eq!(notify.chat_id, "chat_1");
