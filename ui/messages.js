@@ -1,16 +1,16 @@
-import * as Chat from '../services/chat.js?v=26.12.07.05';
-import * as Media from '../services/media.js?v=26.12.07.05';
-import * as Emoji from '../emoji.js?v=26.12.07.05';
-import { getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.07.05';
-import { buildUnreadDivider, computeUnreadDivider, isChatPanelVisible, renderPinBar, selectChat } from './chat-view.js?v=26.12.07.05';
-import { dom } from './dom.js?v=26.12.07.05';
-import { openCommentsModal } from './extras.js?v=26.12.07.05';
-import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.07.05';
-import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.07.05';
-import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.07.05';
-import { state } from './state.js?v=26.12.07.05';
-import { renderMessageMarkdown } from './markdown.js?v=26.12.07.05';
-import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.07.05';
+import * as Chat from '../services/chat.js?v=26.12.07.06';
+import * as Media from '../services/media.js?v=26.12.07.06';
+import * as Emoji from '../emoji.js?v=26.12.07.06';
+import { getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.07.06';
+import { buildUnreadDivider, computeUnreadDivider, isChatPanelVisible, renderPinBar, selectChat } from './chat-view.js?v=26.12.07.06';
+import { dom } from './dom.js?v=26.12.07.06';
+import { openCommentsModal } from './extras.js?v=26.12.07.06';
+import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.07.06';
+import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.07.06';
+import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.07.06';
+import { state } from './state.js?v=26.12.07.06';
+import { renderMessageMarkdown } from './markdown.js?v=26.12.07.06';
+import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.07.06';
 
 /**
  * Лента сообщений: рендер, устойчивый скролл, прочтение, опросы, просмотры
@@ -1448,40 +1448,177 @@ export function resetMessages({ resetSavedReads = false } = {}) {
 }
 
 let lightboxInitialized = false;
+let lightboxItems = [];
+let lightboxIndex = 0;
+let lightboxReturnFocus = null;
+let lightboxScale = 1;
+let lightboxOffsetX = 0;
+let lightboxOffsetY = 0;
+let lightboxPointers = new Map();
+let lightboxPinchStart = null;
+let lightboxDragStart = null;
+const LIGHTBOX_MIN_SCALE = 1;
+const LIGHTBOX_MAX_SCALE = 6;
+
+function setLightboxTransform() {
+  if (!dom.mediaLightboxImg) return;
+  dom.mediaLightboxImg.style.transform = `translate3d(${lightboxOffsetX}px, ${lightboxOffsetY}px, 0) scale(${lightboxScale})`;
+  if (dom.mediaLightboxZoomLabel) dom.mediaLightboxZoomLabel.textContent = `${Math.round(lightboxScale * 100)}%`;
+  dom.mediaLightbox?.classList.toggle('is-zoomed', lightboxScale > 1.01);
+}
+
+function resetLightboxZoom() {
+  lightboxScale = 1;
+  lightboxOffsetX = 0;
+  lightboxOffsetY = 0;
+  setLightboxTransform();
+}
+
+function zoomLightbox(nextScale, clientX, clientY) {
+  const stage = dom.mediaLightboxStage;
+  const oldScale = lightboxScale;
+  const scale = Math.max(LIGHTBOX_MIN_SCALE, Math.min(LIGHTBOX_MAX_SCALE, nextScale));
+  if (stage && clientX != null && clientY != null) {
+    const rect = stage.getBoundingClientRect();
+    const x = clientX - (rect.left + rect.width / 2) - lightboxOffsetX;
+    const y = clientY - (rect.top + rect.height / 2) - lightboxOffsetY;
+    const ratio = scale / oldScale;
+    lightboxOffsetX -= x * (ratio - 1);
+    lightboxOffsetY -= y * (ratio - 1);
+  }
+  lightboxScale = scale;
+  if (lightboxScale === 1) {
+    lightboxOffsetX = 0;
+    lightboxOffsetY = 0;
+  }
+  setLightboxTransform();
+}
+
+function updateLightboxItem(index) {
+  if (!lightboxItems.length || !dom.mediaLightboxImg) return;
+  lightboxIndex = (index + lightboxItems.length) % lightboxItems.length;
+  const item = lightboxItems[lightboxIndex];
+  dom.mediaLightboxImg.src = item.url;
+  dom.mediaLightboxImg.alt = item.name || 'Изображение';
+  if (dom.mediaLightboxCaption) dom.mediaLightboxCaption.textContent = item.name || '';
+  if (dom.mediaLightboxDownload) {
+    dom.mediaLightboxDownload.href = item.url;
+    dom.mediaLightboxDownload.download = item.name || 'image';
+  }
+  if (dom.mediaLightboxCounter) {
+    dom.mediaLightboxCounter.textContent = lightboxItems.length > 1 ? `${lightboxIndex + 1} / ${lightboxItems.length}` : '';
+  }
+  if (dom.mediaLightboxPrev) dom.mediaLightboxPrev.disabled = lightboxItems.length < 2;
+  if (dom.mediaLightboxNext) dom.mediaLightboxNext.disabled = lightboxItems.length < 2;
+  resetLightboxZoom();
+}
 
 function closeMediaLightbox() {
   if (!dom.mediaLightbox) return;
   dom.mediaLightbox.classList.add('hidden');
-  if (dom.mediaLightboxImg) dom.mediaLightboxImg.src = '';
+  if (dom.mediaLightboxImg) {
+    dom.mediaLightboxImg.src = '';
+    dom.mediaLightboxImg.style.transform = '';
+  }
+  lightboxPointers.clear();
+  lightboxPinchStart = null;
+  lightboxDragStart = null;
+  if (document.fullscreenElement === dom.mediaLightbox) document.exitFullscreen?.().catch(() => {});
+  lightboxReturnFocus?.focus?.();
 }
 
 function initMediaLightboxOnce() {
   if (lightboxInitialized || !dom.mediaLightbox) return;
   lightboxInitialized = true;
   dom.mediaLightboxClose?.addEventListener('click', closeMediaLightbox);
+  dom.mediaLightboxZoomIn?.addEventListener('click', () => zoomLightbox(lightboxScale * 1.25));
+  dom.mediaLightboxZoomOut?.addEventListener('click', () => zoomLightbox(lightboxScale / 1.25));
+  dom.mediaLightboxReset?.addEventListener('click', resetLightboxZoom);
+  dom.mediaLightboxPrev?.addEventListener('click', () => updateLightboxItem(lightboxIndex - 1));
+  dom.mediaLightboxNext?.addEventListener('click', () => updateLightboxItem(lightboxIndex + 1));
+  dom.mediaLightboxFullscreen?.addEventListener('click', () => {
+    if (!document.fullscreenElement) dom.mediaLightbox.requestFullscreen?.().catch(() => {});
+    else document.exitFullscreen?.().catch(() => {});
+  });
   dom.mediaLightbox.addEventListener('click', (event) => {
-    if (event.target === dom.mediaLightbox || event.target.classList.contains('media-lightbox-stage')) {
-      closeMediaLightbox();
+    if (event.target === dom.mediaLightbox || event.target === dom.mediaLightboxStage) closeMediaLightbox();
+  });
+  dom.mediaLightboxStage?.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    zoomLightbox(lightboxScale * (event.deltaY < 0 ? 1.12 : 1 / 1.12), event.clientX, event.clientY);
+  }, { passive: false });
+  dom.mediaLightboxStage?.addEventListener('dblclick', (event) => {
+    if (event.target.closest('.media-lightbox-nav')) return;
+    zoomLightbox(lightboxScale > 1 ? 1 : 2.5, event.clientX, event.clientY);
+  });
+  dom.mediaLightboxStage?.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('.media-lightbox-nav')) return;
+    dom.mediaLightboxStage.setPointerCapture?.(event.pointerId);
+    lightboxPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (lightboxPointers.size === 2) {
+      const points = [...lightboxPointers.values()];
+      lightboxPinchStart = {
+        distance: Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y),
+        scale: lightboxScale,
+      };
+      lightboxDragStart = null;
+    } else if (lightboxScale > 1) {
+      lightboxDragStart = { x: event.clientX, y: event.clientY, offsetX: lightboxOffsetX, offsetY: lightboxOffsetY };
     }
   });
+  dom.mediaLightboxStage?.addEventListener('pointermove', (event) => {
+    if (!lightboxPointers.has(event.pointerId)) return;
+    lightboxPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (lightboxPointers.size === 2 && lightboxPinchStart) {
+      const points = [...lightboxPointers.values()];
+      const distance = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+      zoomLightbox(lightboxPinchStart.scale * distance / Math.max(1, lightboxPinchStart.distance));
+    } else if (lightboxDragStart && lightboxScale > 1) {
+      lightboxOffsetX = lightboxDragStart.offsetX + event.clientX - lightboxDragStart.x;
+      lightboxOffsetY = lightboxDragStart.offsetY + event.clientY - lightboxDragStart.y;
+      setLightboxTransform();
+    }
+  });
+  const endPointer = (event) => {
+    lightboxPointers.delete(event.pointerId);
+    if (lightboxPointers.size < 2) lightboxPinchStart = null;
+    if (!lightboxPointers.size) lightboxDragStart = null;
+    else if (lightboxScale > 1) {
+      const point = [...lightboxPointers.values()][0];
+      lightboxDragStart = { x: point.x, y: point.y, offsetX: lightboxOffsetX, offsetY: lightboxOffsetY };
+    }
+  };
+  dom.mediaLightboxStage?.addEventListener('pointerup', endPointer);
+  dom.mediaLightboxStage?.addEventListener('pointercancel', endPointer);
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !dom.mediaLightbox.classList.contains('hidden')) {
-      closeMediaLightbox();
-    }
-  });
+    if (dom.mediaLightbox.classList.contains('hidden')) return;
+    if (event.key === 'Escape') closeMediaLightbox();
+    else if (event.key === 'ArrowLeft') updateLightboxItem(lightboxIndex - 1);
+    else if (event.key === 'ArrowRight') updateLightboxItem(lightboxIndex + 1);
+    else if (event.key === '+' || event.key === '=') zoomLightbox(lightboxScale * 1.25);
+    else if (event.key === '-') zoomLightbox(lightboxScale / 1.25);
+    else if (event.key === '0') resetLightboxZoom();
+    else if (event.key.toLowerCase() === 'f') dom.mediaLightboxFullscreen?.click();
+    else return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
 }
 
 function openMediaLightbox(url, name) {
   if (!dom.mediaLightbox || !dom.mediaLightboxImg) return;
   initMediaLightboxOnce();
-  dom.mediaLightboxImg.src = url;
-  dom.mediaLightboxImg.alt = name || 'Изображение';
-  if (dom.mediaLightboxCaption) dom.mediaLightboxCaption.textContent = name || '';
-  if (dom.mediaLightboxDownload) {
-    dom.mediaLightboxDownload.href = url;
-    dom.mediaLightboxDownload.download = name || 'image';
-  }
+  lightboxReturnFocus = document.activeElement;
+  const buttons = [...document.querySelectorAll('.attachment-image-btn')];
+  lightboxItems = buttons.map((button) => ({
+    url: button.querySelector('img')?.src,
+    name: button.querySelector('img')?.alt || 'Изображение',
+  })).filter((item) => item.url);
+  lightboxIndex = Math.max(0, lightboxItems.findIndex((item) => item.url === new URL(url, location.href).href));
+  if (!lightboxItems.length) lightboxItems = [{ url, name: name || 'Изображение' }];
+  updateLightboxItem(lightboxIndex);
   dom.mediaLightbox.classList.remove('hidden');
+  dom.mediaLightboxClose?.focus();
 }
 
 /** Отрисовать медиа-вложение (изображение, аудио, видео, документ). */

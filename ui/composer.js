@@ -1,12 +1,12 @@
-import * as Chat from '../services/chat.js?v=26.12.07.05';
-import * as Media from '../services/media.js?v=26.12.07.05';
-import * as Emoji from '../emoji.js?v=26.12.07.05';
-import { dom } from './dom.js?v=26.12.07.05';
-import { toggleReaction } from './message-menu.js?v=26.12.07.05';
-import { scrollMessagesToBottom } from './messages.js?v=26.12.07.05';
-import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.12.07.05';
-import { state } from './state.js?v=26.12.07.05';
-import { isTouchDevice, toast } from './utils.js?v=26.12.07.05';
+import * as Chat from '../services/chat.js?v=26.12.07.06';
+import * as Media from '../services/media.js?v=26.12.07.06';
+import * as Emoji from '../emoji.js?v=26.12.07.06';
+import { dom } from './dom.js?v=26.12.07.06';
+import { toggleReaction } from './message-menu.js?v=26.12.07.06';
+import { scrollMessagesToBottom } from './messages.js?v=26.12.07.06';
+import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.12.07.06';
+import { state } from './state.js?v=26.12.07.06';
+import { isTouchDevice, toast } from './utils.js?v=26.12.07.06';
 
 /**
  * Поле ввода, черновики, отправка, ответ и редактирование
