@@ -1,16 +1,16 @@
-import * as Chat from '../services/chat.js?v=26.12.07.06';
-import * as Media from '../services/media.js?v=26.12.07.06';
-import * as Emoji from '../emoji.js?v=26.12.07.06';
-import { getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.07.06';
-import { buildUnreadDivider, computeUnreadDivider, isChatPanelVisible, renderPinBar, selectChat } from './chat-view.js?v=26.12.07.06';
-import { dom } from './dom.js?v=26.12.07.06';
-import { openCommentsModal } from './extras.js?v=26.12.07.06';
-import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.07.06';
-import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.07.06';
-import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.07.06';
-import { state } from './state.js?v=26.12.07.06';
-import { renderMessageMarkdown } from './markdown.js?v=26.12.07.06';
-import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.07.06';
+import * as Chat from '../services/chat.js?v=26.12.07.07';
+import * as Media from '../services/media.js?v=26.12.07.07';
+import * as Emoji from '../emoji.js?v=26.12.07.07';
+import { getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.07.07';
+import { buildUnreadDivider, computeUnreadDivider, isChatPanelVisible, renderPinBar, selectChat } from './chat-view.js?v=26.12.07.07';
+import { dom } from './dom.js?v=26.12.07.07';
+import { openCommentsModal } from './extras.js?v=26.12.07.07';
+import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.07.07';
+import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.07.07';
+import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.07.07';
+import { state } from './state.js?v=26.12.07.07';
+import { renderMessageMarkdown } from './markdown.js?v=26.12.07.07';
+import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.07.07';
 
 /**
  * Лента сообщений: рендер, устойчивый скролл, прочтение, опросы, просмотры
@@ -77,6 +77,7 @@ function messageBodySignature(message) {
     message.forwardedFrom ? JSON.stringify(message.forwardedFrom) : '',
     message.poll ? JSON.stringify(message.poll) : '',
     message.attachment ? JSON.stringify(message.attachment) : '',
+    message.attachments ? JSON.stringify(message.attachments) : '',
   ].join('\u0001');
   messageBodySignatureCache.set(message, signature);
   return signature;
@@ -1275,15 +1276,18 @@ function buildMessageElement(message, showSender) {
   if (message.poll) {
     bubble.append(buildPollBlock(message));
   } else {
-    if (message.attachment) {
-      const mime = String(message.attachment.mime || '').toLowerCase();
-      if (mime.startsWith('image/') || mime.startsWith('video/')) {
+    const attachments = Media.normalizeAttachments(message);
+    if (attachments.length) {
+      const hasVisual = attachments.some(
+        (item) => Media.isImageAttachment(item) || Media.isVideoAttachment(item),
+      );
+      if (hasVisual) {
         bubble.classList.add('bubble-media');
         if (!message.text) bubble.classList.add('bubble-media-only');
       }
-      bubble.append(buildAttachmentBlock(message.attachment));
+      bubble.append(buildAttachmentBlock(attachments));
     }
-    if (message.text || !message.attachment) {
+    if (message.text || !attachments.length) {
       bubble.append(renderMessageMarkdown(message.text || '', openMentionOrHashtag));
     }
   }
@@ -1605,24 +1609,122 @@ function initMediaLightboxOnce() {
   }, true);
 }
 
-function openMediaLightbox(url, name) {
+/**
+ * Открыть полноэкранный просмотр.
+ * С альбомом (scope — список вложений сообщения) лайтбокс листает только
+ * файлы этого альбома; без scope — все картинки ленты, как раньше.
+ */
+function openMediaLightbox(url, name, { scope = null } = {}) {
   if (!dom.mediaLightbox || !dom.mediaLightboxImg) return;
   initMediaLightboxOnce();
   lightboxReturnFocus = document.activeElement;
-  const buttons = [...document.querySelectorAll('.attachment-image-btn')];
-  lightboxItems = buttons.map((button) => ({
-    url: button.querySelector('img')?.src,
-    name: button.querySelector('img')?.alt || 'Изображение',
-  })).filter((item) => item.url);
-  lightboxIndex = Math.max(0, lightboxItems.findIndex((item) => item.url === new URL(url, location.href).href));
+  const target = new URL(url, location.href).href;
+
+  if (Array.isArray(scope) && scope.length) {
+    lightboxItems = scope
+      .filter((item) => Media.isImageAttachment(item))
+      .map((item) => ({
+        url: Media.resolveAttachmentUrl(item),
+        name: item.name || 'Изображение',
+      }))
+      .filter((item) => item.url);
+  } else {
+    const buttons = [...document.querySelectorAll('.attachment-image-btn')];
+    lightboxItems = buttons.map((button) => ({
+      url: button.querySelector('img')?.src,
+      name: button.querySelector('img')?.alt || 'Изображение',
+    })).filter((item) => item.url);
+  }
+
+  lightboxIndex = Math.max(0, lightboxItems.findIndex((item) => item.url === target));
   if (!lightboxItems.length) lightboxItems = [{ url, name: name || 'Изображение' }];
   updateLightboxItem(lightboxIndex);
   dom.mediaLightbox.classList.remove('hidden');
   dom.mediaLightboxClose?.focus();
 }
 
-/** Отрисовать медиа-вложение (изображение, аудио, видео, документ). */
-function buildAttachmentBlock(attachment) {
+/** Отрисовать вложения сообщения: одно — как раньше, несколько — альбомом. */
+function buildAttachmentBlock(source) {
+  const attachments = Media.normalizeAttachments(source);
+  if (!attachments.length) return createEl('div', 'bubble-attachment');
+  if (attachments.length === 1) return buildSingleAttachment(attachments[0]);
+
+  // В альбоме картинки и видео собираем в сетку, звук и файлы — карточками под ней.
+  const visual = attachments.filter((item) => Media.isImageAttachment(item) || Media.isVideoAttachment(item));
+  const rest = attachments.filter((item) => !visual.includes(item));
+  const wrap = createEl('div', 'bubble-attachment bubble-album');
+
+  if (visual.length) {
+    const grid = createEl('div', `bubble-album-grid count-${Math.min(visual.length, 4)}`);
+    visual.slice(0, 4).forEach((attachment, index) => {
+      grid.append(buildAlbumTile(attachment, index, visual));
+    });
+    // Пятый и последующие файлы: «+3» на последней плитке.
+    if (visual.length > 4) {
+      const more = grid.lastElementChild?.querySelector('.bubble-album-more');
+      if (more) {
+        more.textContent = `+${visual.length - 4}`;
+        more.classList.remove('hidden');
+      }
+    }
+    wrap.append(grid);
+  }
+
+  for (const attachment of rest) wrap.append(buildSingleAttachment(attachment));
+  return wrap;
+}
+
+/**
+ * Плитка альбома. Клик по картинке открывает лайтбокс сразу на этом фото,
+ * клик по видео — обычный проигрыватель в лайтбоксе недоступен, поэтому
+ * видео остаётся обычным <video>.
+ */
+function buildAlbumTile(attachment, index, list) {
+  const url = Media.resolveAttachmentUrl(attachment);
+  const name = attachment?.name || 'Файл';
+  const mime = String(attachment?.mime || '').toLowerCase();
+
+  if (mime.startsWith('video/')) {
+    const box = createEl('div', 'bubble-album-tile is-video');
+    const video = document.createElement('video');
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    video.src = url;
+    video.title = name;
+    box.append(video);
+    box.append(createEl('span', 'bubble-album-more hidden'));
+    return box;
+  }
+
+  const btn = createEl('button', 'attachment-image-btn bubble-album-tile is-loading');
+  btn.type = 'button';
+  btn.title = 'Открыть на весь экран';
+  const img = document.createElement('img');
+  img.className = 'attachment-image';
+  img.src = url;
+  img.alt = name;
+  img.loading = 'lazy';
+  img.decoding = 'async';
+  const done = () => {
+    btn.classList.remove('is-loading');
+    reconcileScrollOnResize();
+  };
+  img.addEventListener('load', done, { once: true });
+  img.addEventListener('error', done, { once: true });
+  if (img.complete) btn.classList.remove('is-loading');
+  btn.append(img);
+  btn.append(createEl('span', 'bubble-album-more hidden'));
+  btn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    // Лайтбокс показывает только картинки: видео из альбома в него не попадает.
+    openMediaLightbox(url, name, { scope: list.filter((item) => Media.isImageAttachment(item)) });
+  });
+  return btn;
+}
+
+/** Отрисовать одно вложение (изображение, аудио, видео, документ). */
+function buildSingleAttachment(attachment) {
   const wrap = createEl('div', 'bubble-attachment');
   const url = Media.resolveAttachmentUrl(attachment);
   const mime = String(attachment?.mime || '').toLowerCase();
@@ -1654,6 +1756,7 @@ function buildAttachmentBlock(attachment) {
     btn.append(img);
     btn.addEventListener('click', (event) => {
       event.stopPropagation();
+      // Лайтбокс листает все картинки ленты; в списке — только этот чат.
       openMediaLightbox(url, name);
     });
     wrap.append(btn);
@@ -1715,4 +1818,3 @@ function buildAttachmentBlock(attachment) {
   wrap.append(card);
   return wrap;
 }
-

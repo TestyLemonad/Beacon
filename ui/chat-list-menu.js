@@ -1,11 +1,11 @@
-import * as Chat from '../services/chat.js?v=26.12.07.06';
-import { getChatMeta, scheduleChatListRender, sortedChats } from './chat-list.js?v=26.12.07.06';
-import { dom } from './dom.js?v=26.12.07.06';
-import { applyExternalUnreadReset, scrollMessagesToBottom } from './messages.js?v=26.12.07.06';
-import { NOTIFY_MUTE_OPTIONS, applyChatMute, chatMuteInfo, chatMuteLabel } from './notifications.js?v=26.12.07.06';
-import { createIcon } from './profile-view.js?v=26.12.07.06';
-import { state } from './state.js?v=26.12.07.06';
-import { createEl, toast } from './utils.js?v=26.12.07.06';
+import * as Chat from '../services/chat.js?v=26.12.07.07';
+import { getChatMeta, scheduleChatListRender, sortedChats } from './chat-list.js?v=26.12.07.07';
+import { dom } from './dom.js?v=26.12.07.07';
+import { applyExternalUnreadReset, scrollMessagesToBottom } from './messages.js?v=26.12.07.07';
+import { NOTIFY_MUTE_OPTIONS, applyChatMute, chatMuteInfo, chatMuteLabel } from './notifications.js?v=26.12.07.07';
+import { createIcon } from './profile-view.js?v=26.12.07.07';
+import { state } from './state.js?v=26.12.07.07';
+import { createEl, toast } from './utils.js?v=26.12.07.07';
 
 /**
  * Меню чата в списке (ПКМ / долгое нажатие): закрепить, архив, папки

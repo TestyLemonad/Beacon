@@ -402,7 +402,7 @@
         ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!newData.exists() && (!data.exists() || root.child('chats').child($chatId).child('owner').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
         "$msgId": {
           ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((data.exists() && data.child('sender').val() === auth.uid && (!newData.exists() || newData.child('sender').val() === auth.uid)) || (!data.exists() && newData.exists() && newData.child('sender').val() === auth.uid && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true) && (root.child('app_config').child('antiSpamEnabled').val() === false || ((!root.child('rate_limits').child(auth.uid).child('lastMessageAt').exists() || now - root.child('rate_limits').child(auth.uid).child('lastMessageAt').val() >= (root.child('app_config').child('messageCooldownMs').isNumber() ? root.child('app_config').child('messageCooldownMs').val() : 1000)) && newData.parent().parent().parent().child('rate_limits').child(auth.uid).child('lastMessageAt').val() === now))) || root.child('root_admins').child(auth.uid).val() === true)",
-          ".validate": "!newData.exists() || (newData.hasChildren(['sender', 'timestamp']) && newData.child('sender').isString() && newData.child('sender').val().length >= 1 && newData.child('sender').val().length <= 128 && newData.child('timestamp').isNumber() && newData.child('timestamp').val() >= 0 && newData.child('timestamp').val() <= now / 1000 + 300 && (!newData.child('text').exists() || (newData.child('text').isString() && newData.child('text').val().length <= 4000)) && ((newData.child('text').isString() && newData.child('text').val().length > 0) || newData.child('poll').exists() || newData.child('attachment').exists()))",
+          ".validate": "!newData.exists() || (newData.hasChildren(['sender', 'timestamp']) && newData.child('sender').isString() && newData.child('sender').val().length >= 1 && newData.child('sender').val().length <= 128 && newData.child('timestamp').isNumber() && newData.child('timestamp').val() >= 0 && newData.child('timestamp').val() <= now / 1000 + 300 && (!newData.child('text').exists() || (newData.child('text').isString() && newData.child('text').val().length <= 4000)) && ((newData.child('text').isString() && newData.child('text').val().length > 0) || newData.child('poll').exists() || newData.child('attachment').exists() || newData.child('attachments').exists()))",
           "attachment": {
             ".validate": "!newData.exists() || (newData.hasChildren(['storage', 'path', 'name', 'size', 'mime']) && (newData.child('storage').val() === 's3' || newData.child('storage').val() === 'ghp') && newData.child('path').isString() && newData.child('path').val().length >= 5 && newData.child('path').val().length <= 256 && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 255 && newData.child('size').isNumber() && newData.child('size').val() > 0 && newData.child('size').val() <= 52428800 && newData.child('mime').isString() && newData.child('mime').val().length >= 3 && newData.child('mime').val().length <= 128)",
             "storage": {
@@ -422,6 +422,30 @@
             },
             "$other": {
               ".validate": false
+            }
+          },
+          "attachments": {
+            ".validate": "!newData.exists() || (newData.hasChildren() && newData.numChildren() >= 2 && newData.numChildren() <= 10)",
+            "$index": {
+              ".validate": "!newData.exists() || (newData.hasChildren(['storage', 'path', 'name', 'size', 'mime']) && (newData.child('storage').val() === 's3' || newData.child('storage').val() === 'ghp') && newData.child('path').isString() && newData.child('path').val().length >= 5 && newData.child('path').val().length <= 256 && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 255 && newData.child('size').isNumber() && newData.child('size').val() > 0 && newData.child('size').val() <= 52428800 && newData.child('mime').isString() && newData.child('mime').val().length >= 3 && newData.child('mime').val().length <= 128)",
+              "storage": {
+                ".validate": "newData.val() === 's3' || newData.val() === 'ghp'"
+              },
+              "path": {
+                ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 5 && newData.val().length <= 256 && newData.val().matches(/^[A-Za-z0-9][A-Za-z0-9._\\/-]*$/) && !newData.val().contains('..') && !newData.val().contains('//'))"
+              },
+              "name": {
+                ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 255"
+              },
+              "size": {
+                ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 52428800"
+              },
+              "mime": {
+                ".validate": "newData.isString() && newData.val().length >= 3 && newData.val().length <= 128"
+              },
+              "$other": {
+                ".validate": false
+              }
             }
           },
           "reactions": {

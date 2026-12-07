@@ -9,3 +9,8 @@ export const storageBaseUrls = {
 };
 
 export const MAX_ATTACHMENT_SIZE = 52_428_800; // 50 МБ
+
+// Сколько файлов можно прикрепить к одному сообщению (альбом, как в Telegram).
+// Значение продублировано в правилах БД (.validate узла attachments) и в
+// services/chat.js; менять нужно все три места одновременно.
+export const MAX_ATTACHMENTS_PER_MESSAGE = 10;

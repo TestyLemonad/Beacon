@@ -1,12 +1,12 @@
-import { updatePushFocus } from '../services/push.js?v=26.12.07.06';
-import * as Chat from '../services/chat.js?v=26.12.07.06';
-import * as Emoji from '../emoji.js?v=26.12.07.06';
-import { updateCallButtons } from './calls.js?v=26.12.07.06';
-import { renderChatList } from './chat-list.js?v=26.12.07.06';
-import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=26.12.07.06';
-import { autoGrowComposer, cancelComposerMode, clearOwnTyping, restoreDraftIntoComposer } from './composer.js?v=26.12.07.06';
-import { dom } from './dom.js?v=26.12.07.06';
-import { closeMsgMenu } from './message-menu.js?v=26.12.07.06';
+import { updatePushFocus } from '../services/push.js?v=26.12.07.07';
+import * as Chat from '../services/chat.js?v=26.12.07.07';
+import * as Emoji from '../emoji.js?v=26.12.07.07';
+import { updateCallButtons } from './calls.js?v=26.12.07.07';
+import { renderChatList } from './chat-list.js?v=26.12.07.07';
+import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=26.12.07.07';
+import { autoGrowComposer, cancelComposerMode, clearOwnTyping, resetComposerAttachments, restoreDraftIntoComposer } from './composer.js?v=26.12.07.07';
+import { dom } from './dom.js?v=26.12.07.07';
+import { closeMsgMenu } from './message-menu.js?v=26.12.07.07';
 import {
   applyExternalUnreadReset,
   buildMessageText,
@@ -22,11 +22,11 @@ import {
   resetMessages,
   scheduleMessagesRender,
   updateScrollBottomButton,
-} from './messages.js?v=26.12.07.06';
-import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.07.06';
-import { exitSearchMode, syncChatUrl } from './search.js?v=26.12.07.06';
-import { state } from './state.js?v=26.12.07.06';
-import { createEl, plural, toast } from './utils.js?v=26.12.07.06';
+} from './messages.js?v=26.12.07.07';
+import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.07.07';
+import { exitSearchMode, syncChatUrl } from './search.js?v=26.12.07.07';
+import { state } from './state.js?v=26.12.07.07';
+import { createEl, plural, toast } from './utils.js?v=26.12.07.07';
 
 /**
  * Активный чат, предпросмотр канала, закрепы и лента
@@ -250,6 +250,7 @@ export function selectChat(chatId, options = {}) {
   if (chatChanged) {
     flushPendingPersistence(previousChatId);
     clearOwnTyping();
+    resetComposerAttachments();
     // Канал, который читали без подписки, не должен оставаться в памяти
     // как «мой чат» после перехода в другой.
     if (previousChatId && previousChatId !== chatId && !state.myChatIds.has(previousChatId)) {
@@ -412,6 +413,7 @@ export function renderMainPanel() {
   dom.sendBtn.disabled = !canPost;
   dom.emojiBtn.disabled = !canPost;
   dom.pollBtn.disabled = !canPost;
+  if (dom.attachBtn) dom.attachBtn.disabled = !canPost;
   dom.messageInput.placeholder = canPost ? 'Сообщение...' : 'Просмотр';
   dom.channelLocked.classList.toggle('hidden', !(chat?.type === 'channel' && !canPost));
 
