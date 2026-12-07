@@ -5382,20 +5382,99 @@ html[data-theme='light'] .call-stage:not(.mode-video) {
   color: #fff;
   text-decoration: none;
 }
+.media-lightbox-zoom-label {
+  min-width: 48px;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
 .media-lightbox-stage {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 16px 68px;
+  overflow: hidden;
+  touch-action: none;
+  cursor: zoom-in;
+}
+.media-lightbox.is-zoomed .media-lightbox-stage {
+  cursor: grab;
+}
+.media-lightbox.is-zoomed .media-lightbox-stage:active {
+  cursor: grabbing;
 }
 .media-lightbox-img {
-  max-width: 96vw;
-  max-height: 86vh;
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
   border-radius: 8px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+  transform-origin: center center;
+  transition: transform 0.12s ease-out;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.media-lightbox.is-zoomed .media-lightbox-img {
+  transition: none;
+}
+.media-lightbox-nav {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  width: 46px;
+  height: 58px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.17);
+  border-radius: 16px;
+  background: rgba(25, 27, 32, 0.64);
+  color: #fff;
+  font-size: 38px;
+  line-height: 1;
+  cursor: pointer;
+  transform: translateY(-50%);
+  backdrop-filter: blur(10px);
+  transition: background 0.16s ease, opacity 0.16s ease;
+}
+.media-lightbox-nav:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+}
+.media-lightbox-nav:disabled {
+  opacity: 0;
+  pointer-events: none;
+}
+.media-lightbox-prev { left: 18px; }
+.media-lightbox-next { right: 18px; }
+.media-lightbox-counter {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.5);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.media-lightbox-counter:empty { display: none; }
+.media-lightbox:fullscreen {
+  background: #080a0e;
+}
+@media (max-width: 560px) {
+  .media-lightbox-toolbar { padding: 10px; }
+  .media-lightbox-actions { gap: 3px; }
+  .media-lightbox-actions .icon-btn { width: 34px; height: 34px; }
+  .media-lightbox-zoom-label { min-width: 38px; font-size: 11px; }
+  .media-lightbox-stage { padding: 12px 48px; }
+  .media-lightbox-nav { width: 38px; height: 48px; border-radius: 13px; font-size: 32px; }
+  .media-lightbox-prev { left: 6px; }
+  .media-lightbox-next { right: 6px; }
 }
 
 

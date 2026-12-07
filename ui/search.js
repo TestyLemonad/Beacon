@@ -1,10 +1,10 @@
-import * as Chat from '../services/chat.js?v=26.12.07.05';
-import { buildChatListItem, sortedChats, visibleChats } from './chat-list.js?v=26.12.07.05';
-import { openChannelPreview, openChannelReadOnly, selectChat } from './chat-view.js?v=26.12.07.05';
-import { dom } from './dom.js?v=26.12.07.05';
-import { CHAT_TYPE_ICONS, applyChatAvatar, applyProfileAvatar, buildNameWithStatus, buildUserNameWithStatus, chatStatusFor, getChatTitle, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.07.05';
-import { deepLink, state } from './state.js?v=26.12.07.05';
-import { createEl, formatListTime, plural, toast } from './utils.js?v=26.12.07.05';
+import * as Chat from '../services/chat.js?v=26.12.07.06';
+import { buildChatListItem, sortedChats, visibleChats } from './chat-list.js?v=26.12.07.06';
+import { openChannelPreview, openChannelReadOnly, selectChat } from './chat-view.js?v=26.12.07.06';
+import { dom } from './dom.js?v=26.12.07.06';
+import { CHAT_TYPE_ICONS, applyChatAvatar, applyProfileAvatar, buildNameWithStatus, buildUserNameWithStatus, chatStatusFor, getChatTitle, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.07.06';
+import { deepLink, state } from './state.js?v=26.12.07.06';
+import { createEl, formatListTime, plural, toast } from './utils.js?v=26.12.07.06';
 
 /**
  * Поиск: пользователи по @юзернейму, каналы, свои чаты и сообщения
