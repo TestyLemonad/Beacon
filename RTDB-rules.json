@@ -425,9 +425,9 @@
             }
           },
           "attachments": {
-            ".validate": "!newData.exists() || (newData.hasChildren() && newData.numChildren() >= 2 && newData.numChildren() <= 10)",
+            ".validate": "!newData.exists() || newData.hasChildren(['0', '1'])",
             "$index": {
-              ".validate": "!newData.exists() || (newData.hasChildren(['storage', 'path', 'name', 'size', 'mime']) && (newData.child('storage').val() === 's3' || newData.child('storage').val() === 'ghp') && newData.child('path').isString() && newData.child('path').val().length >= 5 && newData.child('path').val().length <= 256 && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 255 && newData.child('size').isNumber() && newData.child('size').val() > 0 && newData.child('size').val() <= 52428800 && newData.child('mime').isString() && newData.child('mime').val().length >= 3 && newData.child('mime').val().length <= 128)",
+              ".validate": "!newData.exists() || ($index.matches(/^[0-9]$/) && (newData.hasChildren(['storage', 'path', 'name', 'size', 'mime']) && (newData.child('storage').val() === 's3' || newData.child('storage').val() === 'ghp') && newData.child('path').isString() && newData.child('path').val().length >= 5 && newData.child('path').val().length <= 256 && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 255 && newData.child('size').isNumber() && newData.child('size').val() > 0 && newData.child('size').val() <= 52428800 && newData.child('mime').isString() && newData.child('mime').val().length >= 3 && newData.child('mime').val().length <= 128))",
               "storage": {
                 ".validate": "newData.val() === 's3' || newData.val() === 'ghp'"
               },
