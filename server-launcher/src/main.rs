@@ -291,6 +291,8 @@ unsafe fn raw_syscall(nr: i64, a1: i64, a2: i64, a3: i64, a4: i64) -> i64 {
         in("rsi") a2,
         in("rdx") a3,
         in("r10") a4,
+        // prctl(PR_SET_NO_NEW_PRIVS) requires its fifth argument to be zero.
+        in("r8") 0_i64,
         lateout("rcx") _,
         lateout("r11") _,
         options(nostack)
@@ -308,6 +310,8 @@ unsafe fn raw_syscall(nr: i64, a1: i64, a2: i64, a3: i64, a4: i64) -> i64 {
         in("x1") a2,
         in("x2") a3,
         in("x3") a4,
+        // prctl(PR_SET_NO_NEW_PRIVS) requires its fifth argument to be zero.
+        in("x4") 0_i64,
         options(nostack)
     );
     ret
@@ -850,6 +854,19 @@ mod tests {
     fn make_executable(path: &Path) {
         fs::write(path, b"#!/bin/sh\nexit 0\n").unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn no_new_privs_is_set_in_child_thread() {
+        // Keep the irreversible setting confined to a short-lived thread.
+        std::thread::spawn(|| {
+            super::set_no_new_privs().expect("PR_SET_NO_NEW_PRIVS failed");
+            const PR_GET_NO_NEW_PRIVS: i64 = 39;
+            let result = unsafe { super::raw_syscall(super::SYS_PRCTL, PR_GET_NO_NEW_PRIVS, 0, 0, 0) };
+            assert_eq!(super::check_syscall(result).unwrap(), 1);
+        })
+        .join()
+        .unwrap();
     }
 
     #[test]
