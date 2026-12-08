@@ -5462,7 +5462,8 @@ body.composer-uploading .composer {
 .bubble.bubble-media {
   position: relative;
   width: fit-content;
-  max-width: min(380px, 76vw);
+  max-width: min(380px, 76vw, 100%);
+  min-width: 0;
   padding: 4px;
   gap: 0;
 }
@@ -5512,11 +5513,13 @@ body.composer-uploading .composer {
   flex-direction: column;
   gap: 4px;
   width: min(420px, 74vw);
+  max-width: 100%;
+  min-width: 0;
 }
 .bubble-album-grid {
   display: grid;
   gap: 3px;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: minmax(0, 1fr);
   width: 100%;
   aspect-ratio: 4 / 3;
@@ -5530,20 +5533,17 @@ body.composer-uploading .composer {
   aspect-ratio: auto;
 }
 .bubble-album-grid.count-2 {
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr;
+  grid-template-rows: minmax(0, 1fr);
   aspect-ratio: 3 / 2;
 }
 .bubble-album-grid.count-3 {
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr 1fr;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
 }
 .bubble-album-grid.count-3 > :first-child {
   grid-row: span 2;
 }
 .bubble-album-grid.count-4 {
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr 1fr;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
 }
 .bubble-album-tile {
   position: relative;
@@ -5633,9 +5633,16 @@ body.composer-uploading .composer {
   line-height: 0;
 }
 .attachment-image-btn.is-loading {
-  min-width: 180px;
+  min-width: min(180px, 100%);
   min-height: 120px;
   background: rgba(128, 128, 128, 0.14);
+}
+/* Плитки должны заполнять ячейки, в том числе до загрузки изображения. */
+.attachment-image-btn.bubble-album-tile {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 0;
 }
 .attachment-image {
   display: block;
@@ -5679,8 +5686,8 @@ body.composer-uploading .composer {
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid var(--border);
-  min-width: 200px;
-  max-width: 300px;
+  min-width: min(200px, 100%);
+  max-width: min(300px, 100%);
 }
 .attachment-doc-icon {
   font-size: 22px;
