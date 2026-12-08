@@ -1,10 +1,10 @@
-import * as Chat from '../services/chat.js?v=26.12.07.07';
-import * as Emoji from '../emoji.js?v=26.12.07.07';
-import { dom } from './dom.js?v=26.12.07.07';
-import { buildMessageText, flashMessage, scrollMessagesToBottom } from './messages.js?v=26.12.07.07';
-import { adminRightsOn, applyProfileAvatar, applyUserStatus, createIcon, getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.07.07';
-import { state } from './state.js?v=26.12.07.07';
-import { createEl, formatListTime, plural, pluralViews, toast } from './utils.js?v=26.12.07.07';
+import * as Chat from '../services/chat.js?v=26.12.08.01';
+import * as Emoji from '../emoji.js?v=26.12.08.01';
+import { dom } from './dom.js?v=26.12.08.01';
+import { buildMessageText, flashMessage, scrollMessagesToBottom } from './messages.js?v=26.12.08.01';
+import { adminRightsOn, applyProfileAvatar, applyUserStatus, createIcon, getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.08.01';
+import { state } from './state.js?v=26.12.08.01';
+import { createEl, formatListTime, plural, pluralViews, toast } from './utils.js?v=26.12.08.01';
 
 /**
  * Опросы, комментарии к постам и статистика канала
@@ -357,7 +357,7 @@ export function initExtras() {
     if (event.target === dom.pollOverlay) closePollModal();
   });
   dom.pollAddOption.addEventListener('click', () => {
-    const max = Math.min(Chat.POLL_MAX_OPTIONS, Chat.getAppConfig().maxPollOptions);
+    const max = Chat.getAppConfig().maxPollOptions;
     if (dom.pollOptions.children.length >= max) {
       toast(`Не больше ${max} вариантов`);
       return;

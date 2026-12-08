@@ -1,16 +1,16 @@
-import * as Chat from '../services/chat.js?v=26.12.07.07';
-import * as Media from '../services/media.js?v=26.12.07.07';
-import * as Emoji from '../emoji.js?v=26.12.07.07';
-import { getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.07.07';
-import { buildUnreadDivider, computeUnreadDivider, isChatPanelVisible, renderPinBar, selectChat } from './chat-view.js?v=26.12.07.07';
-import { dom } from './dom.js?v=26.12.07.07';
-import { openCommentsModal } from './extras.js?v=26.12.07.07';
-import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.07.07';
-import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.07.07';
-import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.07.07';
-import { state } from './state.js?v=26.12.07.07';
-import { renderMessageMarkdown } from './markdown.js?v=26.12.07.07';
-import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.07.07';
+import * as Chat from '../services/chat.js?v=26.12.08.01';
+import * as Media from '../services/media.js?v=26.12.08.01';
+import * as Emoji from '../emoji.js?v=26.12.08.01';
+import { getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.08.01';
+import { buildUnreadDivider, computeUnreadDivider, isChatPanelVisible, renderPinBar, selectChat } from './chat-view.js?v=26.12.08.01';
+import { dom } from './dom.js?v=26.12.08.01';
+import { openCommentsModal } from './extras.js?v=26.12.08.01';
+import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.08.01';
+import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.08.01';
+import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.08.01';
+import { state } from './state.js?v=26.12.08.01';
+import { renderMessageMarkdown } from './markdown.js?v=26.12.08.01';
+import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.08.01';
 
 /**
  * Лента сообщений: рендер, устойчивый скролл, прочтение, опросы, просмотры
