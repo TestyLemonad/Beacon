@@ -7,28 +7,28 @@
       ".read": "auth != null",
       ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && root.child('root_admins').child(auth.uid).val() === true",
       "maxMessageLength": {
-        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 1 && newData.val() <= 4000)"
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 1)"
       },
       "maxCommentLength": {
-        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 1 && newData.val() <= 1500)"
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 1)"
       },
       "messageCooldownMs": {
-        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= 60000)"
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
       },
       "commentCooldownMs": {
-        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= 60000)"
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
       },
       "maxChatsPerUser": {
-        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000)"
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
       },
       "maxMarkdownImages": {
-        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= 20)"
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
       },
       "maxReactionsPerMessage": {
-        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 1 && newData.val() <= 50)"
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0)"
       },
       "maxPollOptions": {
-        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 2 && newData.val() <= 10)"
+        ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 2)"
       },
       "antiSpamEnabled": {
         ".validate": "!newData.exists() || newData.isBoolean()"
@@ -311,9 +311,9 @@
         },
         "lastMessage": {
           ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('root_admins').child(auth.uid).val() === true)",
-          ".validate": "!newData.exists() || (newData.hasChildren(['text', 'sender', 'timestamp']) && newData.child('text').isString() && newData.child('text').val().length <= 4000 && newData.child('sender').isString() && newData.child('sender').val().length <= 128 && newData.child('timestamp').isNumber() && newData.child('timestamp').val() >= 0)",
+          ".validate": "!newData.exists() || (newData.hasChildren(['text', 'sender', 'timestamp']) && newData.child('text').isString() && (newData.child('text').val().length <= 400 || newData.child('text').val().length <= (root.child('app_config').child('maxMessageLength').isNumber() ? root.child('app_config').child('maxMessageLength').val() : 4000)) && newData.child('sender').isString() && newData.child('sender').val().length <= 128 && newData.child('timestamp').isNumber() && newData.child('timestamp').val() >= 0)",
           "text": {
-            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 4000)"
+            ".validate": "!newData.exists() || (newData.isString() && (newData.val().length <= 400 || newData.val().length <= (root.child('app_config').child('maxMessageLength').isNumber() ? root.child('app_config').child('maxMessageLength').val() : 4000)))"
           },
           "sender": {
             ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
@@ -402,7 +402,7 @@
         ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!newData.exists() && (!data.exists() || root.child('chats').child($chatId).child('owner').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
         "$msgId": {
           ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((data.exists() && data.child('sender').val() === auth.uid && (!newData.exists() || newData.child('sender').val() === auth.uid)) || (!data.exists() && newData.exists() && newData.child('sender').val() === auth.uid && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true) && (root.child('app_config').child('antiSpamEnabled').val() === false || ((!root.child('rate_limits').child(auth.uid).child('lastMessageAt').exists() || now - root.child('rate_limits').child(auth.uid).child('lastMessageAt').val() >= (root.child('app_config').child('messageCooldownMs').isNumber() ? root.child('app_config').child('messageCooldownMs').val() : 1000)) && newData.parent().parent().parent().child('rate_limits').child(auth.uid).child('lastMessageAt').val() === now))) || root.child('root_admins').child(auth.uid).val() === true)",
-          ".validate": "!newData.exists() || (newData.hasChildren(['sender', 'timestamp']) && newData.child('sender').isString() && newData.child('sender').val().length >= 1 && newData.child('sender').val().length <= 128 && newData.child('timestamp').isNumber() && newData.child('timestamp').val() >= 0 && newData.child('timestamp').val() <= now / 1000 + 300 && (!newData.child('text').exists() || (newData.child('text').isString() && newData.child('text').val().length <= 4000)) && ((newData.child('text').isString() && newData.child('text').val().length > 0) || newData.child('poll').exists() || newData.child('attachment').exists() || newData.child('attachments').exists()))",
+          ".validate": "!newData.exists() || (newData.hasChildren(['sender', 'timestamp']) && newData.child('sender').isString() && newData.child('sender').val().length >= 1 && newData.child('sender').val().length <= 128 && newData.child('timestamp').isNumber() && newData.child('timestamp').val() >= 0 && newData.child('timestamp').val() <= now / 1000 + 300 && (!newData.child('text').exists() || (newData.child('text').isString() && newData.child('text').val().length <= (root.child('app_config').child('maxMessageLength').isNumber() ? root.child('app_config').child('maxMessageLength').val() : 4000))) && ((newData.child('text').isString() && newData.child('text').val().length > 0) || newData.child('poll').exists() || newData.child('attachment').exists() || newData.child('attachments').exists()))",
           "attachment": {
             ".validate": "!newData.exists() || (newData.hasChildren(['storage', 'path', 'name', 'size', 'mime']) && (newData.child('storage').val() === 's3' || newData.child('storage').val() === 'ghp') && newData.child('path').isString() && newData.child('path').val().length >= 5 && newData.child('path').val().length <= 256 && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 255 && newData.child('size').isNumber() && newData.child('size').val() > 0 && newData.child('size').val() <= 52428800 && newData.child('mime').isString() && newData.child('mime').val().length >= 3 && newData.child('mime').val().length <= 128)",
             "storage": {
@@ -461,7 +461,7 @@
             ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
           },
           "text": {
-            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 4000)"
+            ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= (root.child('app_config').child('maxMessageLength').isNumber() ? root.child('app_config').child('maxMessageLength').val() : 4000))"
           },
           "timestamp": {
             ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= now / 1000 + 300)"
@@ -518,7 +518,7 @@
             }
           },
           "poll": {
-            ".validate": "!newData.exists() || (newData.hasChildren(['question', 'multiple', 'options']) && newData.child('question').isString() && newData.child('question').val().length >= 1 && newData.child('question').val().length <= 300 && newData.child('multiple').isBoolean() && newData.child('options').hasChildren(['0', '1']) && !newData.child('options').hasChild('10'))",
+            ".validate": "!newData.exists() || (newData.hasChildren(['question', 'multiple', 'options']) && newData.child('question').isString() && newData.child('question').val().length >= 1 && newData.child('question').val().length <= 300 && newData.child('multiple').isBoolean() && newData.child('options').hasChildren(['0', '1']))",
             "question": {
               ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 300)"
             },
@@ -527,7 +527,7 @@
             },
             "options": {
               "$index": {
-                ".validate": "!newData.exists() || (newData.hasChildren(['id', 'text']) && newData.child('id').isString() && newData.child('id').val().length <= 16 && newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= 200)",
+                ".validate": "!newData.exists() || ($index.matches(/^(0|[1-9][0-9]*)$/) && $index.length <= 6 && newData.hasChildren(['id', 'text']) && newData.child('id').isString() && newData.child('id').val().length <= 16 && newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= 200)",
                 "id": {
                   ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 16)"
                 },
@@ -720,9 +720,9 @@
           ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!newData.exists() && (!data.exists() || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('messages').child($chatId).child($msgId).child('sender').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
           "$uid": {
             ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((auth.uid === $uid && (!newData.exists() || root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('subscribers').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('chats').child($chatId).child('owner').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
-            ".validate": "!newData.exists() || (newData.hasChildren() && root.child('messages').child($chatId).child($msgId).child('poll').child('options').exists() && (root.child('messages').child($chatId).child($msgId).child('poll').child('multiple').val() === true || (!(newData.child('o1').exists() && newData.child('o2').exists()) && !(newData.child('o1').exists() && newData.child('o3').exists()) && !(newData.child('o1').exists() && newData.child('o4').exists()) && !(newData.child('o1').exists() && newData.child('o5').exists()) && !(newData.child('o1').exists() && newData.child('o6').exists()) && !(newData.child('o1').exists() && newData.child('o7').exists()) && !(newData.child('o1').exists() && newData.child('o8').exists()) && !(newData.child('o1').exists() && newData.child('o9').exists()) && !(newData.child('o1').exists() && newData.child('o10').exists()) && !(newData.child('o2').exists() && newData.child('o3').exists()) && !(newData.child('o2').exists() && newData.child('o4').exists()) && !(newData.child('o2').exists() && newData.child('o5').exists()) && !(newData.child('o2').exists() && newData.child('o6').exists()) && !(newData.child('o2').exists() && newData.child('o7').exists()) && !(newData.child('o2').exists() && newData.child('o8').exists()) && !(newData.child('o2').exists() && newData.child('o9').exists()) && !(newData.child('o2').exists() && newData.child('o10').exists()) && !(newData.child('o3').exists() && newData.child('o4').exists()) && !(newData.child('o3').exists() && newData.child('o5').exists()) && !(newData.child('o3').exists() && newData.child('o6').exists()) && !(newData.child('o3').exists() && newData.child('o7').exists()) && !(newData.child('o3').exists() && newData.child('o8').exists()) && !(newData.child('o3').exists() && newData.child('o9').exists()) && !(newData.child('o3').exists() && newData.child('o10').exists()) && !(newData.child('o4').exists() && newData.child('o5').exists()) && !(newData.child('o4').exists() && newData.child('o6').exists()) && !(newData.child('o4').exists() && newData.child('o7').exists()) && !(newData.child('o4').exists() && newData.child('o8').exists()) && !(newData.child('o4').exists() && newData.child('o9').exists()) && !(newData.child('o4').exists() && newData.child('o10').exists()) && !(newData.child('o5').exists() && newData.child('o6').exists()) && !(newData.child('o5').exists() && newData.child('o7').exists()) && !(newData.child('o5').exists() && newData.child('o8').exists()) && !(newData.child('o5').exists() && newData.child('o9').exists()) && !(newData.child('o5').exists() && newData.child('o10').exists()) && !(newData.child('o6').exists() && newData.child('o7').exists()) && !(newData.child('o6').exists() && newData.child('o8').exists()) && !(newData.child('o6').exists() && newData.child('o9').exists()) && !(newData.child('o6').exists() && newData.child('o10').exists()) && !(newData.child('o7').exists() && newData.child('o8').exists()) && !(newData.child('o7').exists() && newData.child('o9').exists()) && !(newData.child('o7').exists() && newData.child('o10').exists()) && !(newData.child('o8').exists() && newData.child('o9').exists()) && !(newData.child('o8').exists() && newData.child('o10').exists()) && !(newData.child('o9').exists() && newData.child('o10').exists()))))",
+            ".validate": "!newData.exists() || (newData.hasChildren() && root.child('messages').child($chatId).child($msgId).child('poll').child('options').exists())",
             "$optionId": {
-              ".validate": "!newData.exists() || (newData.val() === true && (root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('0').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('1').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('2').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('3').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('4').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('5').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('6').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('7').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('8').child('id').val() === $optionId || root.child('messages').child($chatId).child($msgId).child('poll').child('options').child('9').child('id').val() === $optionId))"
+              ".validate": "!newData.exists() || (newData.val() === true && $optionId.matches(/^o[1-9][0-9]*$/) && $optionId.length <= 16)"
             }
           }
         }
@@ -738,12 +738,12 @@
           ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!newData.exists() && (!data.exists() || root.child('chats').child($chatId).child('owner').val() === auth.uid || root.child('messages').child($chatId).child($postId).child('sender').val() === auth.uid)) || root.child('root_admins').child(auth.uid).val() === true)",
           "$commentId": {
             ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && ((!data.exists() && newData.exists() && newData.child('sender').val() === auth.uid && root.child('messages').child($chatId).child($postId).exists() && (root.child('chats').child($chatId).child('users').child(auth.uid).val() === true || root.child('chats').child($chatId).child('subscribers').child(auth.uid).val() === true || root.child('chats').child($chatId).child('admins').child(auth.uid).val() === true || root.child('chats').child($chatId).child('owner').val() === auth.uid) && (root.child('app_config').child('antiSpamEnabled').val() === false || ((!root.child('rate_limits').child(auth.uid).child('lastCommentAt').exists() || now - root.child('rate_limits').child(auth.uid).child('lastCommentAt').val() >= (root.child('app_config').child('commentCooldownMs').isNumber() ? root.child('app_config').child('commentCooldownMs').val() : 1500)) && newData.parent().parent().parent().parent().child('rate_limits').child(auth.uid).child('lastCommentAt').val() === now))) || (data.exists() && data.child('sender').val() === auth.uid && !newData.exists()) || root.child('root_admins').child(auth.uid).val() === true)",
-            ".validate": "!newData.exists() || (newData.hasChildren(['sender', 'text', 'timestamp']) && newData.child('sender').isString() && newData.child('sender').val().length >= 1 && newData.child('sender').val().length <= 128 && newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= 1500 && newData.child('timestamp').isNumber() && newData.child('timestamp').val() >= 0 && newData.child('timestamp').val() <= now / 1000 + 300)",
+            ".validate": "!newData.exists() || (newData.hasChildren(['sender', 'text', 'timestamp']) && newData.child('sender').isString() && newData.child('sender').val().length >= 1 && newData.child('sender').val().length <= 128 && newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= (root.child('app_config').child('maxCommentLength').isNumber() ? root.child('app_config').child('maxCommentLength').val() : 1500) && newData.child('timestamp').isNumber() && newData.child('timestamp').val() >= 0 && newData.child('timestamp').val() <= now / 1000 + 300)",
             "sender": {
               ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 128)"
             },
             "text": {
-              ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= 1500)"
+              ".validate": "!newData.exists() || (newData.isString() && newData.val().length >= 1 && newData.val().length <= (root.child('app_config').child('maxCommentLength').isNumber() ? root.child('app_config').child('maxCommentLength').val() : 1500))"
             },
             "timestamp": {
               ".validate": "!newData.exists() || (newData.isNumber() && newData.val() >= 0 && newData.val() <= now / 1000 + 300)"

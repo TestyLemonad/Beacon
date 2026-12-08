@@ -1,22 +1,22 @@
-import * as Auth from '../services/auth.js?v=26.12.07.07';
-import * as Chat from '../services/chat.js?v=26.12.07.07';
-import * as ColorPicker from '../color-picker.js?v=26.12.07.07';
-import * as Sessions from '../services/sessions.js?v=26.12.07.07';
-import { closeTargetAdmin, refreshReservedNameCache, refreshUsernameAdminBlocks } from './admin-target.js?v=26.12.07.07';
-import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.07.07';
-import { logoutCurrentUser, passwordResetError } from './auth-screen.js?v=26.12.07.07';
-import { archivedChats } from './chat-list-menu.js?v=26.12.07.07';
-import { renderChatList } from './chat-list.js?v=26.12.07.07';
-import { renderMainPanel } from './chat-view.js?v=26.12.07.07';
-import { dom } from './dom.js?v=26.12.07.07';
-import { myNotificationSettings, notificationsSupported, renderNotificationSettings, requestNotificationPermission, saveNotificationSetting, sendTestNotification } from './notifications.js?v=26.12.07.07';
-import { openProfileModal } from './profile-modal.js?v=26.12.07.07';
-import { adminRightsOn, createIcon, getProfileName } from './profile-view.js?v=26.12.07.07';
-import { renderSearchResults } from './search.js?v=26.12.07.07';
-import { state } from './state.js?v=26.12.07.07';
-import { currentStatsAutoSettings, refreshStatsAuto } from './stats-auto.js?v=26.12.07.07';
-import { resetStatusForm } from './status-admin.js?v=26.12.07.07';
-import { buildVersion, createEl, formatDayLabel, formatLastSeen, formatTime, toast } from './utils.js?v=26.12.07.07';
+import * as Auth from '../services/auth.js?v=26.12.08.01';
+import * as Chat from '../services/chat.js?v=26.12.08.01';
+import * as ColorPicker from '../color-picker.js?v=26.12.08.01';
+import * as Sessions from '../services/sessions.js?v=26.12.08.01';
+import { closeTargetAdmin, refreshReservedNameCache, refreshUsernameAdminBlocks } from './admin-target.js?v=26.12.08.01';
+import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.08.01';
+import { logoutCurrentUser, passwordResetError } from './auth-screen.js?v=26.12.08.01';
+import { archivedChats } from './chat-list-menu.js?v=26.12.08.01';
+import { renderChatList } from './chat-list.js?v=26.12.08.01';
+import { renderMainPanel } from './chat-view.js?v=26.12.08.01';
+import { dom } from './dom.js?v=26.12.08.01';
+import { myNotificationSettings, notificationsSupported, renderNotificationSettings, requestNotificationPermission, saveNotificationSetting, sendTestNotification } from './notifications.js?v=26.12.08.01';
+import { openProfileModal } from './profile-modal.js?v=26.12.08.01';
+import { adminRightsOn, createIcon, getProfileName } from './profile-view.js?v=26.12.08.01';
+import { renderSearchResults } from './search.js?v=26.12.08.01';
+import { state } from './state.js?v=26.12.08.01';
+import { currentStatsAutoSettings, refreshStatsAuto } from './stats-auto.js?v=26.12.08.01';
+import { resetStatusForm } from './status-admin.js?v=26.12.08.01';
+import { buildVersion, createEl, formatDayLabel, formatLastSeen, formatTime, toast } from './utils.js?v=26.12.08.01';
 
 /**
  * Настройки пользователя, безопасность, сессии и удаление аккаунта
@@ -131,7 +131,10 @@ export function renderPrefsModal() {
   dom.prefsStatsAutoMinutes.value = String(statsAuto.minutes);
   dom.prefsStatsAutoMinutes.disabled = !statsAuto.enabled;
 
-  renderAppLimits();
+  // Не затираем несохранённый ввод в «Лимитах», если окно уже открыто.
+  if (dom.adminOverlay.classList.contains('hidden')) {
+    renderAppLimits();
+  }
   dom.prefsDeleteUserError.classList.add('hidden');
   if (!adminOn) {
     ColorPicker.closeColorPicker();
@@ -489,7 +492,7 @@ const APP_LIMIT_FIELDS = [
 ];
 
 /** Заполнить форму лимитов текущими значениями /app_config. */
-function renderAppLimits(config = Chat.getAppConfig()) {
+export function renderAppLimits(config = Chat.getAppConfig()) {
   for (const [key, domKey] of APP_LIMIT_FIELDS) {
     const input = dom[domKey];
     if (input) input.value = String(config[key]);
@@ -498,23 +501,38 @@ function renderAppLimits(config = Chat.getAppConfig()) {
   dom.prefsLimitError.classList.add('hidden');
 }
 
-/** Считать форму лимитов в объект /app_config. */
+/** Считать форму лимитов в объект /app_config (без верхних ограничений для root). */
 function readAppLimits() {
   const patch = {};
   for (const [key, domKey] of APP_LIMIT_FIELDS) {
-    patch[key] = Number(dom[domKey].value);
+    const raw = String(dom[domKey]?.value ?? '').trim();
+    if (raw === '') throw new Error('Заполните все поля лимитов');
+    const value = Number(raw);
+    const min = Chat.APP_CONFIG_MIN[key] ?? 0;
+    if (!Number.isFinite(value) || value < min) {
+      throw new Error(`Некорректное значение (минимум ${min})`);
+    }
+    patch[key] = Math.round(value);
   }
   patch.antiSpamEnabled = dom.prefsLimitAntispam.checked;
   return patch;
 }
 
-/** Сохранить лимиты: значения зажимаются в границы правил БД. */
+/** Сохранить лимиты в /app_config. */
 async function saveAppLimitsClick() {
   if (!state.user || !adminRightsOn()) return;
   dom.prefsLimitError.classList.add('hidden');
+  let patch;
+  try {
+    patch = readAppLimits();
+  } catch (validationError) {
+    dom.prefsLimitError.textContent = validationError.message;
+    dom.prefsLimitError.classList.remove('hidden');
+    return;
+  }
   dom.prefsLimitSave.disabled = true;
   try {
-    const next = await Chat.saveAppConfig(readAppLimits());
+    const next = await Chat.saveAppConfig(patch);
     state.appConfig = next;
     renderAppLimits(next);
     toast('Лимиты сохранены', 'success');

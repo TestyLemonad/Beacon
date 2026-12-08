@@ -1,6 +1,6 @@
-import { notifyMessage } from './push.js?v=26.12.07.07';
-import * as Media from './media.js?v=26.12.07.07';
-import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.07.07';
+import { notifyMessage } from './push.js?v=26.12.08.01';
+import * as Media from './media.js?v=26.12.08.01';
+import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.08.01';
 /**
  * Beacon — сервис чатов, профилей и сообщений.
  *
@@ -78,7 +78,7 @@ import {
   runTransaction,
   increment,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { auth, db } from '../firebase-config.js?v=26.12.07.07';
+import { auth, db } from '../firebase-config.js?v=26.12.08.01';
 
 /** Сколько сообщений подгружать в историю чата (пагинация). */
 export const MESSAGES_PAGE_SIZE = 50;
@@ -97,8 +97,7 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
  * ============================================================ */
 
 /**
- * Значения /app_config по умолчанию. Совпадают с structure-template.json
- * и с .validate в RTDB-rules.json: при записи значения зажимаются в границы.
+ * Значения /app_config по умолчанию. Совпадают с structure-template.json.
  */
 export const APP_CONFIG_DEFAULTS = Object.freeze({
   maxMessageLength: 4000,
@@ -112,26 +111,27 @@ export const APP_CONFIG_DEFAULTS = Object.freeze({
   antiSpamEnabled: true,
 });
 
-/** Границы полей /app_config — те же, что проверяют правила БД. */
-const APP_CONFIG_LIMITS = Object.freeze({
-  maxMessageLength: [1, 4000],
-  maxCommentLength: [1, 1500],
-  messageCooldownMs: [0, 60000],
-  commentCooldownMs: [0, 60000],
-  maxChatsPerUser: [0, 1000],
-  maxMarkdownImages: [0, 20],
-  maxReactionsPerMessage: [1, 50],
-  maxPollOptions: [2, 10],
+/** Минимальные значения полей /app_config (верхних ограничений для root нет). */
+export const APP_CONFIG_MIN = Object.freeze({
+  maxMessageLength: 1,
+  maxCommentLength: 1,
+  messageCooldownMs: 0,
+  commentCooldownMs: 0,
+  maxChatsPerUser: 0,
+  maxMarkdownImages: 0,
+  maxReactionsPerMessage: 0,
+  maxPollOptions: 2,
 });
 
 /** Привести сырые данные /app_config к полному набору корректных значений. */
 export function normalizeAppConfig(raw) {
   const source = raw && typeof raw === 'object' ? raw : {};
   const config = { ...APP_CONFIG_DEFAULTS };
-  for (const [key, [min, max]] of Object.entries(APP_CONFIG_LIMITS)) {
+  for (const [key, min] of Object.entries(APP_CONFIG_MIN)) {
+    if (source[key] === '' || source[key] === null || source[key] === undefined) continue;
     const value = Number(source[key]);
     if (!Number.isFinite(value)) continue;
-    config[key] = Math.min(max, Math.max(min, Math.round(value)));
+    config[key] = Math.max(min, Math.round(value));
   }
   if (typeof source.antiSpamEnabled === 'boolean') config.antiSpamEnabled = source.antiSpamEnabled;
   return config;
@@ -2944,6 +2944,11 @@ export async function editMessage(chatId, msgId, editorUid, text) {
   const body = String(text || '').trim();
   if (!body) throw new Error('Сообщение не может быть пустым');
 
+  const { maxMessageLength } = getAppConfig();
+  if (body.length > maxMessageLength) {
+    throw new Error(`Сообщение длиннее ${maxMessageLength} символов`);
+  }
+
   const snapshot = await get(ref(db, `messages/${chatId}/${msgId}`));
   const message = snapshot.val();
   if (!message) throw new Error('Сообщение не найдено');
@@ -3370,7 +3375,7 @@ export async function sendPollMessage(chatId, senderUid, {
     throw new Error(`Вопрос длиннее ${POLL_QUESTION_MAX} символов`);
   }
   if (cleanOptions.length < 2) throw new Error('Нужно минимум два варианта');
-  const maxOptions = Math.min(POLL_MAX_OPTIONS, getAppConfig().maxPollOptions);
+  const maxOptions = getAppConfig().maxPollOptions;
   if (cleanOptions.length > maxOptions) throw new Error(`Не больше ${maxOptions} вариантов`);
   if (cleanOptions.some((text) => text.length > POLL_OPTION_MAX)) {
     throw new Error(`Вариант ответа длиннее ${POLL_OPTION_MAX} символов`);

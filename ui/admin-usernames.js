@@ -1,10 +1,10 @@
-import * as Chat from '../services/chat.js?v=26.12.07.07';
-import * as Invites from '../services/invites.js?v=26.12.07.07';
-import { dom } from './dom.js?v=26.12.07.07';
-import { copyToClipboard } from './message-menu.js?v=26.12.07.07';
-import { adminRightsOn } from './profile-view.js?v=26.12.07.07';
-import { state } from './state.js?v=26.12.07.07';
-import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.07.07';
+import * as Chat from '../services/chat.js?v=26.12.08.01';
+import * as Invites from '../services/invites.js?v=26.12.08.01';
+import { dom } from './dom.js?v=26.12.08.01';
+import { copyToClipboard } from './message-menu.js?v=26.12.08.01';
+import { adminRightsOn } from './profile-view.js?v=26.12.08.01';
+import { state } from './state.js?v=26.12.08.01';
+import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.08.01';
 
 /**
  * Инвайт-коды, резерв и дополнительные юзернеймы (root-админы)

@@ -147,7 +147,9 @@ assert.ok(authSource.includes('apiUrl(`/api/login-email?username=${encodeURIComp
 assert.ok(backendSource.includes('.route("/api/login-email", get(login_email))'));
 assert.ok(backendSource.includes('header::CACHE_CONTROL'));
 assert.ok(backendSource.includes('valid_username'));
-const databaseRules = JSON.parse(await readFile('RTDB-rules.json', 'utf8')).rules;
+const rulesRaw = await readFile('RTDB-rules.json', 'utf8');
+assert.ok(!rulesRaw.includes('numChildren'), 'RTDB rules language has no numChildren()');
+const databaseRules = JSON.parse(rulesRaw).rules;
 assert.ok(!JSON.stringify(databaseRules.login_index).includes('email'), 'login_index must not store email');
 assert.ok(!JSON.stringify(databaseRules.usernames).includes('email'), 'usernames must not store email');
 assert.ok(JSON.stringify(databaseRules.user_emails).includes('auth.token.email'));
@@ -157,15 +159,23 @@ assert.ok(!JSON.stringify(template.login_index).includes('email'), 'template log
 assert.ok(!JSON.stringify(template.users).includes('"email"'), 'template users must not store email');
 console.log('PASS: username sign-in goes through /api/login-email; email is not in public indexes');
 
-// App limits live in /app_config and are enforced by the rules and the client.
+// App limits live in /app_config and are enforced by the rules and the client, without upper caps on root changes.
 for (const field of ['maxMessageLength', 'maxCommentLength', 'messageCooldownMs', 'commentCooldownMs', 'maxChatsPerUser', 'maxMarkdownImages', 'maxReactionsPerMessage', 'maxPollOptions', 'antiSpamEnabled']) {
   assert.ok(JSON.stringify(databaseRules.app_config).includes(field), `app_config rules must cover ${field}`);
   assert.ok(JSON.stringify(template.app_config).includes(field), `app_config template must cover ${field}`);
+  if (field !== 'antiSpamEnabled') {
+    assert.ok(!databaseRules.app_config[field]['.validate'].includes('<='), `${field} rule must not have an upper bound`);
+  }
+}
+for (const match of html.matchAll(/<input[^>]+id="prefs-limit-[^"]+"[^>]*>/g)) {
+  assert.ok(!/\bmax=/.test(match[0]), `limit input must not have max attribute: ${match[0]}`);
 }
 const chatSource = await readFile('services/chat.js', 'utf8');
 assert.ok(chatSource.includes('export const APP_CONFIG_DEFAULTS'));
+assert.ok(chatSource.includes('export const APP_CONFIG_MIN'));
+assert.ok(!chatSource.includes('APP_CONFIG_LIMITS'));
 assert.ok(chatSource.includes('export function getAppConfig()'));
 assert.ok(chatSource.includes('export async function saveAppConfig'));
 assert.ok(JSON.stringify(databaseRules.rate_limits).includes('lastMessageAt'));
 assert.ok(JSON.stringify(databaseRules.rate_limits).includes('createdChatsCount'));
-console.log('PASS: app_config and rate_limits are present in rules, template and client');
+console.log('PASS: app_config and rate_limits are present in rules, template and client without upper caps');
