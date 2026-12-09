@@ -5,12 +5,12 @@
  * services/calls.js и Realtime Database. Здесь только UI и медиапотоки:
  * окно входящего вызова, окно разговора, звуковые сигналы и управление.
  */
-import * as Calls from '../services/calls.js?v=26.12.08.02';
-import * as Chat from '../services/chat.js?v=26.12.08.02';
-import { dom } from './dom.js?v=26.12.08.02';
-import { applyProfileAvatar, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.12.08.02';
-import { state } from './state.js?v=26.12.08.02';
-import { toast } from './utils.js?v=26.12.08.02';
+import * as Calls from '../services/calls.js?v=26.12.09.01';
+import * as Chat from '../services/chat.js?v=26.12.09.01';
+import { dom } from './dom.js?v=26.12.09.01';
+import { applyProfileAvatar, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.12.09.01';
+import { state } from './state.js?v=26.12.09.01';
+import { toast } from './utils.js?v=26.12.09.01';
 
 /**
  * Состояние текущего звонка. Один звонок на вкладку: пока он активен,
@@ -27,6 +27,7 @@ const call = {
   localStream: null,
   videoSender: null,
   remoteStream: null,
+  remotePlaybackStream: null,
   remoteVideoTrack: null,
   unsubscribers: [],
   pendingCandidates: [],
@@ -290,7 +291,19 @@ function applyRemoteStream() {
     }
   }
 
-  if (target.srcObject !== stream) target.srcObject = stream;
+  // Не отдаём плееру зарезервированный, но ещё немой видеотрек.
+  // Иначе он ждёт первый видеокадр и не запускает даже готовый звук.
+  // Поток приёмников храним отдельно: камера может ожить позже.
+  const tracks = stream.getTracks().filter((track) => track.readyState !== 'ended'
+    && (track.kind === 'audio' || (track === call.remoteVideoTrack && remoteVideoLive())));
+  const playing = call.remotePlaybackStream?.getTracks() || [];
+  if (!call.remotePlaybackStream || tracks.length !== playing.length
+      || tracks.some((track) => !playing.includes(track))) {
+    // При изменении состава нужен новый srcObject: не все браузеры
+    // подхватывают добавление/удаление видео в уже играющем потоке.
+    call.remotePlaybackStream = new MediaStream(tracks);
+  }
+  if (target.srcObject !== call.remotePlaybackStream) target.srcObject = call.remotePlaybackStream;
   target.muted = false;
   target.volume = 1;
   const promise = target.play?.();
@@ -482,6 +495,7 @@ function resetCallObject() {
   call.localStream = null;
   call.videoSender = null;
   call.remoteStream = null;
+  call.remotePlaybackStream = null;
   call.remoteVideoTrack = null;
   call.pendingCandidates = [];
   call.remoteDescriptionSet = false;
@@ -711,7 +725,13 @@ function attachLocalTracks(pc, stream) {
   if (!stream.getVideoTracks().length) {
     // Видеолиния без трека: камеру можно включить позже через replaceTrack,
     // без повторного согласования SDP.
-    const transceiver = pc.addTransceiver('video', { direction: 'sendrecv' });
+    // У принимающего offer уже создал видеолинию. addTransceiver до
+    // setRemoteDescription оставлял лишнюю, не согласованную линию,
+    // а replaceTrack затем отправлял камеру именно в неё.
+    const transceiver = pc.getTransceivers().find((item) => !item.stopped
+      && item.receiver.track.kind === 'video')
+      || pc.addTransceiver('video', { direction: 'sendrecv' });
+    transceiver.direction = 'sendrecv';
     call.videoSender = transceiver.sender;
   } else {
     call.videoSender = pc.getSenders().find((sender) => sender.track?.kind === 'video') || null;
@@ -774,8 +794,10 @@ function syncRemoteTracks() {
   const stream = call.remoteStream || new MediaStream();
   let hasVideo = false;
 
-  for (const receiver of call.pc.getReceivers()) {
-    const track = receiver.track;
+  for (const transceiver of call.pc.getTransceivers()) {
+    // Не добавляем приёмники несогласованных или только исходящих линий.
+    if (!['sendrecv', 'recvonly'].includes(transceiver.currentDirection)) continue;
+    const track = transceiver.receiver.track;
     if (!track) continue;
     if (!stream.getTracks().some((item) => item.id === track.id)) stream.addTrack(track);
     if (track.kind === 'video') {
@@ -829,7 +851,7 @@ function handleCallData(data) {
   const peerCameraOn = data.camera?.[call.peerUid] === true;
   if (peerCameraOn !== call.peerCameraOn) {
     call.peerCameraOn = peerCameraOn;
-    if (peerCameraOn) syncRemoteTracks();
+    syncRemoteTracks();
     updateCallStage();
   }
 
@@ -880,6 +902,7 @@ function closePeerConnection() {
   call.localStream = null;
   call.videoSender = null;
   call.remoteStream = null;
+  call.remotePlaybackStream = null;
   call.remoteVideoTrack = null;
   dom.callRemoteVideo.srcObject = null;
   dom.callRemoteVideo.pause?.();
@@ -1254,9 +1277,8 @@ async function acceptIncoming() {
 
   try {
     call.pc = createPeerConnection();
-    attachLocalTracks(call.pc, stream);
-
     await call.pc.setRemoteDescription({ type: 'offer', sdp: data.offer.sdp });
+    attachLocalTracks(call.pc, stream);
     call.remoteDescriptionSet = true;
     call.appliedOfferSdp = data.offer.sdp;
     subscribeRemoteCandidates();
