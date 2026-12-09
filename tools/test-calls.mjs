@@ -115,12 +115,17 @@ try {
           'getPrivatePeerUid', 'getProfileName', 'hydrateUsers', 'toast', 'stream', `${source}
           openLocalMedia = async () => stream;
           return { call, startCall, acceptIncoming, syncRemoteTracks, applyRemoteStream,
+            prepareAudioOutput, toggleSpeaker, remoteMediaElement,
             toggleMute, toggleMinimize, toggleCamera, closePeerConnection, resetCallObject, resetCallUi,
             setIncoming: (value) => { incoming = value; } };
         `);
+        const notices = [];
         const client = factory(Calls, { getCachedUserProfile: () => ({}) }, dom, state, () => {},
-          () => peer, () => peer, async () => {}, (text) => { throw new Error(text); }, stream);
-        return { ...client, dom, stream };
+          () => peer, () => peer, async () => {}, (text, kind) => {
+            notices.push({ text, kind });
+            if (kind === 'error') throw new Error(text);
+          }, stream);
+        return { ...client, dom, stream, notices };
       };
       const caller = createClient('caller', 'callee');
       const callee = createClient('callee', 'caller');
@@ -173,6 +178,89 @@ try {
         }
         const before = clients.map(({ dom }) => dom.callRemoteVideo.currentTime);
         await waitFor(() => clients.every(({ dom }, i) => dom.callRemoteVideo.currentTime > before[i] + 0.2), 'playback advances');
+
+        // Emulate Samsung/Android Chrome: setSinkId exists, but no real
+        // speaker/earpiece routes are exposed. The fallback must change the
+        // playing element, including during a video call.
+        const originalUserAgent = Object.getOwnPropertyDescriptor(navigator, 'userAgent');
+        const originalSetSinkId = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'setSinkId');
+        const originalEnumerateDevices = navigator.mediaDevices.enumerateDevices;
+        try {
+          Object.defineProperty(navigator, 'userAgent', {
+            configurable: true,
+            value: 'Mozilla/5.0 (Linux; Android 14; SM-A256B) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+          });
+          Object.defineProperty(HTMLMediaElement.prototype, 'setSinkId', {
+            configurable: true,
+            writable: true,
+            value: async function setSinkId(deviceId) { this.dataset.testSinkId = deviceId; },
+          });
+          navigator.mediaDevices.enumerateDevices = async () => [
+            { kind: 'audiooutput', deviceId: 'default', label: '' },
+          ];
+
+          for (const client of clients) {
+            await client.prepareAudioOutput();
+            if (client.call.audioOutputMode !== 'element') {
+              throw new Error('Mobile setSinkId without selectable routes must use element playback');
+            }
+            await client.toggleSpeaker();
+            if (client.call.speakerOn) throw new Error('Speaker toggle did not turn off');
+            if (!client.dom.callRemoteAudio.srcObject) throw new Error('Speaker toggle did not attach the audio element');
+            if (client.dom.callRemoteAudio.muted) throw new Error('Fallback audio element is unexpectedly muted');
+
+            if (type === 'video') {
+              if (!client.dom.callRemoteVideo.muted
+                  || client.dom.callRemoteVideo.srcObject?.getVideoTracks().length !== 1
+                  || client.dom.callRemoteVideo.srcObject?.getAudioTracks().length !== 0) {
+                throw new Error('Video must stay visible and muted while audio uses the earpiece element');
+              }
+            } else if (client.dom.callRemoteAudio.srcObject.getVideoTracks().length) {
+              throw new Error('Audio-only call unexpectedly attached video to the audio element');
+            }
+
+            await client.toggleSpeaker();
+            if (!client.call.speakerOn) throw new Error('Speaker toggle did not turn on');
+            if (!client.dom.callRemoteVideo.srcObject
+                || client.dom.callRemoteAudio.srcObject) {
+              throw new Error('Speaker toggle did not restore video-element playback');
+            }
+          }
+
+          if (type === 'audio') {
+            navigator.mediaDevices.enumerateDevices = async () => [
+              { kind: 'audiooutput', deviceId: 'speaker-id', label: 'Built-in Speaker' },
+              { kind: 'audiooutput', deviceId: 'earpiece-id', label: 'Earpiece' },
+            ];
+            const client = caller;
+            await client.prepareAudioOutput();
+            if (client.call.audioOutputMode !== 'sink'
+                || client.dom.callRemoteVideo.dataset.testSinkId !== 'speaker-id') {
+              throw new Error('Named speaker output was not selected');
+            }
+            await client.toggleSpeaker();
+            if (client.call.speakerOn || client.dom.callRemoteVideo.dataset.testSinkId !== 'earpiece-id') {
+              throw new Error('Named earpiece output was not selected');
+            }
+            await client.toggleSpeaker();
+            if (!client.call.speakerOn || client.dom.callRemoteVideo.dataset.testSinkId !== 'speaker-id') {
+              throw new Error('Named speaker output was not restored');
+            }
+          }
+        } finally {
+          navigator.mediaDevices.enumerateDevices = originalEnumerateDevices;
+          if (originalSetSinkId) {
+            Object.defineProperty(HTMLMediaElement.prototype, 'setSinkId', originalSetSinkId);
+          } else {
+            delete HTMLMediaElement.prototype.setSinkId;
+          }
+          if (originalUserAgent) {
+            Object.defineProperty(navigator, 'userAgent', originalUserAgent);
+          } else {
+            delete navigator.userAgent;
+          }
+        }
+
         reports.push({ type, bidirectionalPlayback: true, transceivers: clients.map(({ call }) => call.pc.getTransceivers().length) });
       } finally {
         for (const client of clients) {
