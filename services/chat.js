@@ -1,6 +1,6 @@
-import { notifyMessage } from './push.js?v=26.12.09.01';
-import * as Media from './media.js?v=26.12.09.01';
-import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.09.01';
+import { notifyMessage } from './push.js?v=26.12.09.02';
+import * as Media from './media.js?v=26.12.09.02';
+import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.09.02';
 /**
  * Beacon — сервис чатов, профилей и сообщений.
  *
@@ -78,9 +78,9 @@ import {
   runTransaction,
   increment,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { auth, db } from '../firebase-config.js?v=26.12.09.01';
+import { auth, db } from '../firebase-config.js?v=26.12.09.02';
 
-/** Сколько сообщений подгружать в историю чата (пагинация). */
+/** Устаревший лимит страниц; оставлен для совместимости внешних вызовов. */
 export const MESSAGES_PAGE_SIZE = 50;
 
 /** Юзернейм: 3–32 символа, латиница в нижнем регистре, цифры и «_». */
@@ -2504,18 +2504,23 @@ export function subscribeToChat(chatId, onChange, onError = null) {
 }
 
 /**
- * Подписка на последние сообщения чата /messages/$chat_id
- * с ограничением limitToLast (по умолчанию 50).
+ * Подписка на всю историю сообщений чата /messages/$chat_id.
+ * Снимок и последующие изменения включают сообщения от начала чата до новых;
+ * массив для интерфейса отсортирован по времени по возрастанию.
+ *
+ * `pageSize` оставлен в параметрах для совместимости со старыми вызовами,
+ * но намеренно не ограничивает историю: иначе ранние сообщения теряются.
  *
  * @param {string} chatId
  * @param {(messages: Array<object>) => void} onChange — массив, отсортированный по времени
  * @param {{ pageSize?: number, onError?: ((error: Error) => void)|null }} options
  * @returns {() => void} функция отписки
  */
-export function subscribeToMessages(chatId, onChange, { pageSize = MESSAGES_PAGE_SIZE, onError = null } = {}) {
-  const messagesQuery = query(ref(db, `messages/${chatId}`), limitToLast(pageSize));
+export function subscribeToMessages(chatId, onChange, { onError = null } = {}) {
+  // Подписка на узел целиком гарантирует полную историю и живые обновления,
+  // в том числе редактирования и удаления старых сообщений.
   return onValue(
-    messagesQuery,
+    ref(db, `messages/${chatId}`),
     (snapshot) => {
       const value = snapshot.val() || {};
       const messages = Object.entries(value)

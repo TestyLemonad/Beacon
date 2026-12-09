@@ -23,52 +23,52 @@
   <!-- Не отправляем Referer наружу: в адресе может быть ?invite_code= и другие параметры -->
   <meta name="referrer" content="no-referrer" />
 
-  <link rel="stylesheet" href="styles.css?v=26.12.09.01" />
+  <link rel="stylesheet" href="styles.css?v=26.12.09.02" />
 
   <!-- Модули грузим параллельно, а не водопадом «app.js → сервисы → SDK».
        Без этого браузер узнаёт о зависимостях только после разбора app.js. -->
-  <link rel="modulepreload" href="app.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="services/auth.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="services/chat.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="services/sessions.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="services/invites.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="emoji.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="color-picker.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="firebase-config.js?v=26.12.09.01" />
+  <link rel="modulepreload" href="app.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="services/auth.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="services/chat.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="services/sessions.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="services/invites.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="emoji.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="color-picker.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="firebase-config.js?v=26.12.09.02" />
   <!-- Экраны интерфейса: раньше жили в app.js, теперь отдельные модули -->
-  <link rel="modulepreload" href="ui/dom.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/state.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/utils.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/access.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/admin-target.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/admin-usernames.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/auth-screen.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/avatar-editor.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/chat-list.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/chat-list-menu.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/chat-menu.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/chat-settings.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/chat-view.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/composer.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/extras.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/hotkeys.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/message-menu.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/messages.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/markdown.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="vendor/markdown-it-15.0.3.esm.min.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="vendor/dompurify-3.5.0.es.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/new-chat.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/notifications.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/prefs.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/profile-modal.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/profile-view.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/router.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/search.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/status-admin.js?v=26.12.09.01" />
-  <link rel="modulepreload" href="ui/subscriptions.js?v=26.12.09.01" />
+  <link rel="modulepreload" href="ui/dom.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/state.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/utils.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/access.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/admin-target.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/admin-usernames.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/auth-screen.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/avatar-editor.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/chat-list.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/chat-list-menu.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/chat-menu.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/chat-settings.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/chat-view.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/composer.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/extras.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/hotkeys.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/message-menu.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/messages.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/markdown.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="vendor/markdown-it-15.0.3.esm.min.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="vendor/dompurify-3.5.0.es.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/new-chat.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/notifications.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/prefs.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/profile-modal.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/profile-view.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/router.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/search.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/status-admin.js?v=26.12.09.02" />
+  <link rel="modulepreload" href="ui/subscriptions.js?v=26.12.09.02" />
   <!-- Снег: включается флагами .snow / .nosnow в корне сайта (см. snow.js) -->
-  <link rel="modulepreload" href="snow.js?v=26.12.09.01" />
+  <link rel="modulepreload" href="snow.js?v=26.12.09.02" />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js" crossorigin />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js" crossorigin />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js" crossorigin />
@@ -2112,13 +2112,13 @@
 
   <!-- Twemoji: локальный скрипт, картинки — с форка. Обычный defer,
        чтобы window.twemoji был готов к первому рендеру. -->
-  <script src="vendor/twemoji.min.js?v=26.12.09.01" defer></script>
+  <script src="vendor/twemoji.min.js?v=26.12.09.02" defer></script>
 
   <!-- Зимний снег: отдельный модуль, работает на всех страницах.
        Включается файлом `.snow` в корне сайта, выключается `.nosnow`. -->
-  <script type="module" src="snow.js?v=26.12.09.01"></script>
+  <script type="module" src="snow.js?v=26.12.09.02"></script>
 
   <!-- Точка входа приложения -->
-  <script type="module" src="app.js?v=26.12.09.01"></script>
+  <script type="module" src="app.js?v=26.12.09.02"></script>
 </body>
 </html>
