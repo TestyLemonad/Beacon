@@ -5,12 +5,12 @@
  * services/calls.js и Realtime Database. Здесь только UI и медиапотоки:
  * окно входящего вызова, окно разговора, звуковые сигналы и управление.
  */
-import * as Calls from '../services/calls.js?v=26.12.09.02';
-import * as Chat from '../services/chat.js?v=26.12.09.02';
-import { dom } from './dom.js?v=26.12.09.02';
-import { applyProfileAvatar, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.12.09.02';
-import { state } from './state.js?v=26.12.09.02';
-import { toast } from './utils.js?v=26.12.09.02';
+import * as Calls from '../services/calls.js?v=26.12.09.03';
+import * as Chat from '../services/chat.js?v=26.12.09.03';
+import { dom } from './dom.js?v=26.12.09.03';
+import { applyProfileAvatar, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.12.09.03';
+import { state } from './state.js?v=26.12.09.03';
+import { toast } from './utils.js?v=26.12.09.03';
 
 /**
  * Состояние текущего звонка. Один звонок на вкладку: пока он активен,
@@ -41,7 +41,11 @@ const call = {
   cameraOn: false,
   peerCameraOn: false,
   speakerOn: true,
+  audioOutputMode: 'element',
   speakerSinkId: '',
+  earpieceSinkId: '',
+  remoteAudioPlaybackStream: null,
+  remoteVideoPlaybackStream: null,
   ending: false,
   connectTimeout: null,
   disconnectedTimer: null,
@@ -224,7 +228,7 @@ function stopStream(stream) {
   }
 }
 
-/** Умеет ли браузер направлять звук в выбранное устройство вывода. */
+/** Объявляет ли браузер API setSinkId; наличие API не гарантирует маршруты. */
 function canSelectAudioOutput() {
   return typeof HTMLMediaElement !== 'undefined'
     && typeof HTMLMediaElement.prototype.setSinkId === 'function';
@@ -236,6 +240,23 @@ function isMobileDevice() {
   if (/Android|iPhone|iPad|iPod/i.test(ua)) return true;
   // iPadOS представляется как Macintosh: выдаёт себя числом точек касания.
   return /Macintosh/i.test(ua) && (navigator.maxTouchPoints || 0) > 1;
+}
+
+function findSpeakerOutput(outputs) {
+  return outputs.find((device) => /speaker|loud|динамик|громк|luidspreker|lautsprecher|altavoz|haut[- ]parleur|扬声器|スピーカー/i.test(device.label || ''));
+}
+
+function findEarpieceOutput(outputs) {
+  return outputs.find((device) => /earpiece|receiver|headset|handset|telephone|telefoon|телефон|трубк|наушник|hoorn/i.test(device.label || ''));
+}
+
+/**
+ * setSinkId может быть объявлен браузером, даже если на мобильном устройстве
+ * он не перечисляет ни динамик, ни разговорный выход. В таком случае нельзя
+ * считать, что маршрутом действительно можно управлять через sink.
+ */
+function usesAudioSinkRouting() {
+  return canSelectAudioOutput() && (!isMobileDevice() || call.audioOutputMode === 'sink');
 }
 
 /** Идёт ли сейчас картинка собеседника (камера включена и трек живой). */
@@ -252,69 +273,94 @@ function remoteVideoLive() {
 /**
  * Куда сейчас отдавать звук собеседника.
  *
- * Где есть setSinkId — всегда <video>, а динамик переключаем через sink.
- * На мобильных без этого API работает старое правило браузеров: <video>
- * играет в громкую связь, <audio> — в трубку или наушники. Поэтому в
- * аудиозвонке переключаем сам элемент. Видео никогда не уводим в <audio>,
- * иначе пропадёт картинка.
+ * На мобильных используем setSinkId, только если браузер действительно
+ * перечислил маршруты вывода. Иначе переключаем <video> ↔ <audio>: Chrome на
+ * Android может объявлять setSinkId, хотя менять им маршрут нельзя. В
+ * видеозвонке картинка остаётся в <video> без звука, а сам звук можно
+ * переключить на отдельный <audio>.
  */
 function remoteMediaElement() {
-  if (canSelectAudioOutput() || !isMobileDevice()) return dom.callRemoteVideo;
-  if (call.speakerOn) return dom.callRemoteVideo;
-  if (remoteVideoLive() || !dom.callRemoteAudio) return dom.callRemoteVideo;
+  if (usesAudioSinkRouting() || !isMobileDevice()) return dom.callRemoteVideo;
+  if (call.speakerOn || !dom.callRemoteAudio) return dom.callRemoteVideo;
   return dom.callRemoteAudio;
 }
 
+function sameTracks(stream, tracks) {
+  if (!stream) return false;
+  const existing = stream.getTracks();
+  return existing.length === tracks.length && tracks.every((track) => existing.includes(track));
+}
+
+function getPlaybackStream(current, tracks) {
+  return sameTracks(current, tracks) ? current : new MediaStream(tracks);
+}
+
+function playRemoteElement(element, stream, muted) {
+  if (!element) return;
+  if (element.srcObject !== stream) element.srcObject = stream;
+  element.muted = muted;
+  element.volume = 1;
+  if (!stream) {
+    element.pause?.();
+    return;
+  }
+  const promise = element.play?.();
+  if (promise?.catch) promise.catch(() => {});
+}
+
 /**
- * Отдать удалённый поток в нужный элемент и включить звук. Второй элемент
- * обязательно освобождаем: иначе один и тот же звук играл бы дважды.
+ * Отдать удалённый поток в нужный элемент и включить звук. Когда на телефоне
+ * выключают громкую связь во время видеозвонка, видео остаётся в <video>,
+ * но приглушённом, а аудиотрек играет отдельно через <audio>.
  */
 function applyRemoteStream() {
   const stream = call.remoteStream;
   if (!stream) return;
-
-  // Пошло видео — звук всё равно вернётся в <video>, значит громкая связь
-  // снова включена; кнопка не должна показывать обратное.
-  if (!canSelectAudioOutput() && isMobileDevice() && !call.speakerOn && remoteVideoLive()) {
-    call.speakerOn = true;
-    renderSpeakerButton();
-  }
-
-  const target = remoteMediaElement();
-  if (!target) return;
-
-  for (const element of [dom.callRemoteVideo, dom.callRemoteAudio]) {
-    if (!element || element === target) continue;
-    if (element.srcObject) {
-      element.srcObject = null;
-      element.pause?.();
-    }
-  }
 
   // Не отдаём плееру зарезервированный, но ещё немой видеотрек.
   // Иначе он ждёт первый видеокадр и не запускает даже готовый звук.
   // Поток приёмников храним отдельно: камера может ожить позже.
   const tracks = stream.getTracks().filter((track) => track.readyState !== 'ended'
     && (track.kind === 'audio' || (track === call.remoteVideoTrack && remoteVideoLive())));
-  const playing = call.remotePlaybackStream?.getTracks() || [];
-  if (!call.remotePlaybackStream || tracks.length !== playing.length
-      || tracks.some((track) => !playing.includes(track))) {
-    // При изменении состава нужен новый srcObject: не все браузеры
-    // подхватывают добавление/удаление видео в уже играющем потоке.
-    call.remotePlaybackStream = new MediaStream(tracks);
+  call.remotePlaybackStream = getPlaybackStream(call.remotePlaybackStream, tracks);
+
+  const splitMobileVideo = !usesAudioSinkRouting()
+    && isMobileDevice()
+    && !call.speakerOn
+    && remoteVideoLive()
+    && Boolean(dom.callRemoteAudio);
+
+  if (splitMobileVideo) {
+    const audioTracks = tracks.filter((track) => track.kind === 'audio');
+    const videoTracks = tracks.filter((track) => track.kind === 'video');
+    call.remoteAudioPlaybackStream = getPlaybackStream(call.remoteAudioPlaybackStream, audioTracks);
+    call.remoteVideoPlaybackStream = getPlaybackStream(call.remoteVideoPlaybackStream, videoTracks);
+    playRemoteElement(dom.callRemoteVideo, call.remoteVideoPlaybackStream, true);
+    playRemoteElement(dom.callRemoteAudio, call.remoteAudioPlaybackStream, false);
+    return;
   }
-  if (target.srcObject !== call.remotePlaybackStream) target.srcObject = call.remotePlaybackStream;
-  target.muted = false;
-  target.volume = 1;
-  const promise = target.play?.();
-  if (promise?.catch) promise.catch(() => {});
+
+  const target = remoteMediaElement();
+  if (!target) return;
+  const inactive = target === dom.callRemoteVideo ? dom.callRemoteAudio : dom.callRemoteVideo;
+  if (inactive?.srcObject) {
+    inactive.srcObject = null;
+    inactive.pause?.();
+  }
+  playRemoteElement(target, call.remotePlaybackStream, false);
 }
 
 /** Стоит ли воспроизведение удалённого звука (браузер мог его заблокировать). */
 function remotePlaybackPaused() {
   const target = remoteMediaElement();
   if (!target || !target.srcObject) return false;
-  return target.paused;
+  const splitVideoPaused = !usesAudioSinkRouting()
+    && isMobileDevice()
+    && !call.speakerOn
+    && remoteVideoLive()
+    && dom.callRemoteVideo.srcObject
+    && dom.callRemoteVideo.paused;
+  return target.paused || splitVideoPaused;
 }
 
 /** Повторить запуск медиа после касания: этого требуют Safari и мобильный Chrome. */
@@ -411,9 +457,8 @@ function renderMuteButton() {
 }
 
 /**
- * Кнопка громкой связи. На компьютере это выбор устройства вывода (setSinkId),
- * на телефоне без такого API — переключение <video> ↔ <audio>, по которому
- * браузер сам выбирает динамик или трубку.
+ * Кнопка громкой связи. Используем setSinkId, когда маршруты реально доступны;
+ * на мобильных без таких маршрутов переключаем <video> и <audio>.
  */
 function renderSpeakerButton() {
   const btn = dom.callSpeakerBtn;
@@ -496,6 +541,8 @@ function resetCallObject() {
   call.videoSender = null;
   call.remoteStream = null;
   call.remotePlaybackStream = null;
+  call.remoteAudioPlaybackStream = null;
+  call.remoteVideoPlaybackStream = null;
   call.remoteVideoTrack = null;
   call.pendingCandidates = [];
   call.remoteDescriptionSet = false;
@@ -505,7 +552,9 @@ function resetCallObject() {
   call.cameraOn = false;
   call.peerCameraOn = false;
   call.speakerOn = true;
+  call.audioOutputMode = 'element';
   call.speakerSinkId = '';
+  call.earpieceSinkId = '';
   call.ending = false;
   call.iceRestartAttempts = 0;
   call.peerRestartWaited = false;
@@ -903,6 +952,8 @@ function closePeerConnection() {
   call.videoSender = null;
   call.remoteStream = null;
   call.remotePlaybackStream = null;
+  call.remoteAudioPlaybackStream = null;
+  call.remoteVideoPlaybackStream = null;
   call.remoteVideoTrack = null;
   dom.callRemoteVideo.srcObject = null;
   dom.callRemoteVideo.pause?.();
@@ -1392,27 +1443,57 @@ async function listAudioOutputs() {
 /** Направить звук собеседника в выбранное устройство. */
 async function applyAudioSink(deviceId) {
   const media = dom.callRemoteVideo;
-  if (media && typeof media.setSinkId === 'function') {
-    try {
-      await media.setSinkId(deviceId || '');
-    } catch (error) {
-      console.warn('Не удалось переключить выход звука:', error);
-    }
+  if (!media || typeof media.setSinkId !== 'function') return false;
+  try {
+    await media.setSinkId(deviceId || '');
+    applyRemoteStream();
+    return true;
+  } catch (error) {
+    console.warn('Не удалось переключить выход звука:', error);
+    return false;
   }
-  applyRemoteStream();
 }
 
 /**
- * При старте звонка уводим звук в динамик, если браузер отдаёт список
- * устройств: на телефоне по умолчанию он может уходить в трубку.
+ * При старте выбираем динамик, если браузер сообщает конкретный выход.
+ * На мобильных наличие setSinkId само по себе ничего не гарантирует: Chrome
+ * может не предоставлять через него ни разговорный, ни громкий динамик.
  */
 async function prepareAudioOutput() {
-  call.speakerOn = true;
+  const callId = call.callId;
+  const mobile = isMobileDevice();
+  call.audioOutputMode = mobile ? 'element' : (canSelectAudioOutput() ? 'sink' : 'element');
+  call.speakerSinkId = '';
+  call.earpieceSinkId = '';
+
   if (canSelectAudioOutput()) {
     const outputs = await listAudioOutputs();
-    const speaker = outputs.find((device) => /speaker|loud|динамик|громк/i.test(device.label || ''));
+    if (!call.active || call.callId !== callId) return;
+
+    const speaker = findSpeakerOutput(outputs);
+    const earpiece = findEarpieceOutput(outputs);
     call.speakerSinkId = speaker?.deviceId || '';
-    if (call.speakerSinkId) await applyAudioSink(call.speakerSinkId);
+    call.earpieceSinkId = earpiece?.deviceId || '';
+
+    // На телефоне используем sink только если список подтверждает, что
+    // браузеру доступны реальные маршруты для текущего положения кнопки.
+    // Иначе оставляем переключение <video>/<audio>, а не делаем вид, что
+    // setSinkId сменил динамик.
+    const hasMobileSink = call.speakerOn ? (speaker || earpiece) : earpiece;
+    if (!mobile || hasMobileSink) call.audioOutputMode = 'sink';
+
+    if (call.audioOutputMode === 'sink') {
+      const deviceId = call.speakerOn ? call.speakerSinkId : call.earpieceSinkId;
+      const applied = await applyAudioSink(deviceId);
+      if (!applied && mobile) {
+        call.audioOutputMode = 'element';
+        applyRemoteStream();
+      }
+    } else {
+      applyRemoteStream();
+    }
+  } else {
+    applyRemoteStream();
   }
   renderSpeakerButton();
 }
@@ -1420,65 +1501,83 @@ async function prepareAudioOutput() {
 /** Переключить громкую связь: динамик ↔ трубка/наушники. */
 async function toggleSpeaker() {
   if (!call.active) return;
+  const mobile = isMobileDevice();
+  const speakerOn = !call.speakerOn;
+  const canRestoreKnownSpeaker = speakerOn && canSelectAudioOutput() && Boolean(call.speakerSinkId);
 
-  if (!canSelectAudioOutput()) {
-    if (!isMobileDevice()) {
-      toast('Переключение звука недоступно на этом устройстве', 'error');
-      return;
-    }
-    if (remoteVideoLive()) {
-      toast('В видеозвонке звук идёт в динамик');
-      return;
-    }
-    // Без setSinkId меняем элемент: <video> играет в динамик,
-    // <audio> — в трубку или наушники. Так работает мобильный браузер.
-    call.speakerOn = !call.speakerOn;
-    applyRemoteStream();
-    renderSpeakerButton();
-    toast(call.speakerOn ? 'Громкая связь включена' : 'Громкая связь выключена');
+  if (!mobile && !canSelectAudioOutput()) {
+    toast('Переключение звука недоступно на этом устройстве', 'error');
     return;
   }
 
-  const outputs = await listAudioOutputs();
+  if (usesAudioSinkRouting() || canRestoreKnownSpeaker) {
+    call.audioOutputMode = 'sink';
+    const outputs = await listAudioOutputs();
+    if (!call.active) return;
 
-  if (call.speakerOn) {
-    const earpiece = outputs.find(
-      (device) => /earpiece|receiver|headset|телефон|трубк|наушник/i.test(device.label || ''),
-    );
-    if (earpiece) {
-      await applyAudioSink(earpiece.deviceId);
-      call.speakerOn = false;
-      renderSpeakerButton();
-      toast('Громкая связь выключена');
-      return;
-    }
-    // Отдельного устройства не видно — даём выбрать выход вручную.
-    if (navigator.mediaDevices?.selectAudioOutput) {
-      try {
-        const chosen = await navigator.mediaDevices.selectAudioOutput();
-        await applyAudioSink(chosen.deviceId);
-        call.speakerOn = false;
-        renderSpeakerButton();
-        toast('Громкая связь выключена');
-      } catch (error) {
-        // пользователь закрыл выбор устройства
+    const speaker = findSpeakerOutput(outputs);
+    const earpiece = findEarpieceOutput(outputs);
+    if (speaker?.deviceId) call.speakerSinkId = speaker.deviceId;
+    if (earpiece?.deviceId) call.earpieceSinkId = earpiece.deviceId;
+
+    if (!speakerOn) {
+      if (call.earpieceSinkId) {
+        const applied = await applyAudioSink(call.earpieceSinkId);
+        if (applied) {
+          call.speakerOn = false;
+          renderSpeakerButton();
+          toast('Громкая связь выключена');
+          return;
+        }
       }
-      return;
+
+      // На некоторых браузерах выходы скрыты от enumerateDevices, но
+      // пользователь всё ещё может выбрать гарнитуру вручную.
+      if (navigator.mediaDevices?.selectAudioOutput) {
+        try {
+          const chosen = await navigator.mediaDevices.selectAudioOutput();
+          if (!call.active) return;
+          if (await applyAudioSink(chosen.deviceId)) {
+            call.earpieceSinkId = chosen.deviceId;
+            call.speakerOn = false;
+            renderSpeakerButton();
+            toast('Громкая связь выключена');
+            return;
+          }
+        } catch (error) {
+          // Пользователь закрыл выбор устройства — оставляем текущий маршрут.
+          return;
+        }
+      }
+    } else {
+      // Пустой id означает системный выход; на Android он может быть
+      // единственным способом вернуться с трубки на динамик.
+      const deviceId = call.speakerSinkId || '';
+      if (await applyAudioSink(deviceId)) {
+        call.speakerOn = true;
+        renderSpeakerButton();
+        toast('Громкая связь включена');
+        return;
+      }
     }
-    // Выбирать не из чего: возвращаем звук в системный динамик.
-    await applyAudioSink('');
-    call.speakerOn = true;
-    renderSpeakerButton();
+  }
+
+  if (!mobile) {
+    toast('Не удалось переключить выход звука на этом устройстве', 'error');
+    return;
+  }
+  if (!speakerOn && remoteVideoLive() && !dom.callRemoteAudio) {
+    toast('Переключение звука недоступно в видеозвонке');
     return;
   }
 
-  const speaker = outputs.find(
-    (device) => /speaker|loud|динамик|громк/i.test(device.label || ''),
-  );
-  await applyAudioSink(speaker?.deviceId || call.speakerSinkId || '');
-  call.speakerOn = true;
+  // Если Android Chrome объявил setSinkId, но не предоставил маршрут либо
+  // отклонил его, пробуем штатное переключение элементов воспроизведения.
+  call.audioOutputMode = 'element';
+  call.speakerOn = speakerOn;
+  applyRemoteStream();
   renderSpeakerButton();
-  toast('Громкая связь включена');
+  toast(call.speakerOn ? 'Громкая связь включена' : 'Громкая связь выключена');
 }
 
 function toggleMinimize() {
