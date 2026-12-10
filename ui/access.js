@@ -1,14 +1,14 @@
-import * as Chat from '../services/chat.js?v=26.12.09.03';
-import { logoutCurrentUser } from './auth-screen.js?v=26.12.09.03';
-import { renderChatList } from './chat-list.js?v=26.12.09.03';
-import { renderChatMenu } from './chat-menu.js?v=26.12.09.03';
-import { renderMainPanel } from './chat-view.js?v=26.12.09.03';
-import { dom } from './dom.js?v=26.12.09.03';
-import { closePrefsModal } from './prefs.js?v=26.12.09.03';
-import { applyProfileAvatar, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.09.03';
-import { renderSearchResults } from './search.js?v=26.12.09.03';
-import { state } from './state.js?v=26.12.09.03';
-import { createEl, toast } from './utils.js?v=26.12.09.03';
+import * as Chat from '../services/chat.js?v=26.12.10.03';
+import { logoutCurrentUser } from './auth-screen.js?v=26.12.10.03';
+import { renderChatList } from './chat-list.js?v=26.12.10.03';
+import { renderChatMenu } from './chat-menu.js?v=26.12.10.03';
+import { renderMainPanel } from './chat-view.js?v=26.12.10.03';
+import { dom } from './dom.js?v=26.12.10.03';
+import { closePrefsModal } from './prefs.js?v=26.12.10.03';
+import { applyProfileAvatar, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.10.03';
+import { renderSearchResults } from './search.js?v=26.12.10.03';
+import { state } from './state.js?v=26.12.10.03';
+import { bindBackdropClose, createEl, toast } from './utils.js?v=26.12.10.03';
 
 /**
  * Чёрный список, баны и экраны ограничения доступа
@@ -148,9 +148,7 @@ export function initAccess() {
 
   // --- Модальное окно «Чёрный список» ---
   dom.blockedClose.addEventListener('click', () => dom.blockedOverlay.classList.add('hidden'));
-  dom.blockedOverlay.addEventListener('click', (event) => {
-    if (event.target === dom.blockedOverlay) dom.blockedOverlay.classList.add('hidden');
-  });
+  bindBackdropClose(dom.blockedOverlay, () => dom.blockedOverlay.classList.add('hidden'));
   dom.prefsBlockedBtn.addEventListener('click', () => {
     closePrefsModal();
     openBlockedModal();

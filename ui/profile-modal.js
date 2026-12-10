@@ -1,12 +1,12 @@
-import * as Chat from '../services/chat.js?v=26.12.09.03';
-import * as ColorPicker from '../color-picker.js?v=26.12.09.03';
-import { refreshReservedNameCache } from './admin-target.js?v=26.12.09.03';
-import { avatarDraft, draftAvatar, initAvatarEditor } from './avatar-editor.js?v=26.12.09.03';
-import { renderChatList } from './chat-list.js?v=26.12.09.03';
-import { dom } from './dom.js?v=26.12.09.03';
-import { adminRightsOn, aliasesForTarget, applyAliasHint, updateSidebarUser, userStatusFor } from './profile-view.js?v=26.12.09.03';
-import { state } from './state.js?v=26.12.09.03';
-import { toast } from './utils.js?v=26.12.09.03';
+import * as Chat from '../services/chat.js?v=26.12.10.03';
+import * as ColorPicker from '../color-picker.js?v=26.12.10.03';
+import { refreshReservedNameCache } from './admin-target.js?v=26.12.10.03';
+import { avatarDraft, draftAvatar, initAvatarEditor } from './avatar-editor.js?v=26.12.10.03';
+import { renderChatList } from './chat-list.js?v=26.12.10.03';
+import { dom } from './dom.js?v=26.12.10.03';
+import { adminRightsOn, aliasesForTarget, applyAliasHint, updateSidebarUser, userStatusFor } from './profile-view.js?v=26.12.10.03';
+import { state } from './state.js?v=26.12.10.03';
+import { bindBackdropClose, toast } from './utils.js?v=26.12.10.03';
 
 /**
  * Модальное окно профиля и сохранение профиля
@@ -101,9 +101,7 @@ export function initProfileModal() {
   // --- Модальное окно «Профиль» ---
   dom.profileClose.addEventListener('click', closeProfileModal);
   dom.profileCancel.addEventListener('click', closeProfileModal);
-  dom.profileOverlay.addEventListener('click', (event) => {
-    if (event.target === dom.profileOverlay) closeProfileModal();
-  });
+  bindBackdropClose(dom.profileOverlay, closeProfileModal);
   dom.profileForm.addEventListener('submit', (event) => {
     event.preventDefault();
     saveProfileForm({

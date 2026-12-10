@@ -1,12 +1,12 @@
-import * as Chat from '../services/chat.js?v=26.12.09.03';
-import * as Emoji from '../emoji.js?v=26.12.09.03';
-import { sortedChats } from './chat-list.js?v=26.12.09.03';
-import { setComposerMode } from './composer.js?v=26.12.09.03';
-import { dom } from './dom.js?v=26.12.09.03';
-import { openCommentsModal } from './extras.js?v=26.12.09.03';
-import { adminRightsOn, applyChatAvatar, buildNameWithStatus, chatItemStatus, createIcon, getChatTitle, getSenderName } from './profile-view.js?v=26.12.09.03';
-import { state } from './state.js?v=26.12.09.03';
-import { REACTIONS_TOP, createEl, toast } from './utils.js?v=26.12.09.03';
+import * as Chat from '../services/chat.js?v=26.12.10.03';
+import * as Emoji from '../emoji.js?v=26.12.10.03';
+import { sortedChats } from './chat-list.js?v=26.12.10.03';
+import { setComposerMode } from './composer.js?v=26.12.10.03';
+import { dom } from './dom.js?v=26.12.10.03';
+import { openCommentsModal } from './extras.js?v=26.12.10.03';
+import { adminRightsOn, applyChatAvatar, buildNameWithStatus, chatItemStatus, createIcon, getChatTitle, getSenderName } from './profile-view.js?v=26.12.10.03';
+import { state } from './state.js?v=26.12.10.03';
+import { REACTIONS_TOP, bindBackdropClose, createEl, toast } from './utils.js?v=26.12.10.03';
 
 /**
  * Меню сообщения: реакции, ответ, правка, пересылка, закреп, удаление
@@ -387,9 +387,7 @@ async function saveMessageToFavorites(message) {
 /** Навесить обработчики интерфейса этого модуля. */
 export function initMessageMenu() {
   // Меню сообщения: ПКМ / долгое нажатие; стрелочка раскрывает все реакции.
-  dom.msgMenuOverlay.addEventListener('click', (event) => {
-    if (event.target === dom.msgMenuOverlay) closeMsgMenu();
-  });
+  bindBackdropClose(dom.msgMenuOverlay, closeMsgMenu);
   dom.msgMenu.addEventListener('contextmenu', (event) => event.preventDefault());
   dom.msgMenuMore.addEventListener('click', () => {
     const message = state.msgMenuMessage;
@@ -412,9 +410,7 @@ export function initMessageMenu() {
 
   // Диалог выбора «удалить у всех / только у меня».
   dom.deleteChoiceClose.addEventListener('click', closeDeleteChoice);
-  dom.deleteChoiceOverlay.addEventListener('click', (event) => {
-    if (event.target === dom.deleteChoiceOverlay) closeDeleteChoice();
-  });
+  bindBackdropClose(dom.deleteChoiceOverlay, closeDeleteChoice);
   dom.deleteChoiceAll.addEventListener('click', async () => {
     const message = state.pendingDeleteMessage;
     closeDeleteChoice();
@@ -428,8 +424,6 @@ export function initMessageMenu() {
 
   // Пересылка: окно выбора чата.
   dom.forwardClose.addEventListener('click', closeForwardModal);
-  dom.forwardOverlay.addEventListener('click', (event) => {
-    if (event.target === dom.forwardOverlay) closeForwardModal();
-  });
+  bindBackdropClose(dom.forwardOverlay, closeForwardModal);
 }
 
