@@ -1,22 +1,22 @@
-import * as Auth from '../services/auth.js?v=26.12.09.03';
-import * as Chat from '../services/chat.js?v=26.12.09.03';
-import * as ColorPicker from '../color-picker.js?v=26.12.09.03';
-import * as Sessions from '../services/sessions.js?v=26.12.09.03';
-import { closeTargetAdmin, refreshReservedNameCache, refreshUsernameAdminBlocks } from './admin-target.js?v=26.12.09.03';
-import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.09.03';
-import { logoutCurrentUser, passwordResetError } from './auth-screen.js?v=26.12.09.03';
-import { archivedChats } from './chat-list-menu.js?v=26.12.09.03';
-import { renderChatList } from './chat-list.js?v=26.12.09.03';
-import { renderMainPanel } from './chat-view.js?v=26.12.09.03';
-import { dom } from './dom.js?v=26.12.09.03';
-import { myNotificationSettings, notificationsSupported, renderNotificationSettings, requestNotificationPermission, saveNotificationSetting, sendTestNotification } from './notifications.js?v=26.12.09.03';
-import { openProfileModal } from './profile-modal.js?v=26.12.09.03';
-import { adminRightsOn, createIcon, getProfileName } from './profile-view.js?v=26.12.09.03';
-import { renderSearchResults } from './search.js?v=26.12.09.03';
-import { state } from './state.js?v=26.12.09.03';
-import { currentStatsAutoSettings, refreshStatsAuto } from './stats-auto.js?v=26.12.09.03';
-import { resetStatusForm } from './status-admin.js?v=26.12.09.03';
-import { buildVersion, createEl, formatDayLabel, formatLastSeen, formatTime, toast } from './utils.js?v=26.12.09.03';
+import * as Auth from '../services/auth.js?v=26.12.10.03';
+import * as Chat from '../services/chat.js?v=26.12.10.03';
+import * as ColorPicker from '../color-picker.js?v=26.12.10.03';
+import * as Sessions from '../services/sessions.js?v=26.12.10.03';
+import { closeTargetAdmin, refreshReservedNameCache, refreshUsernameAdminBlocks } from './admin-target.js?v=26.12.10.03';
+import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.10.03';
+import { logoutCurrentUser, passwordResetError } from './auth-screen.js?v=26.12.10.03';
+import { archivedChats } from './chat-list-menu.js?v=26.12.10.03';
+import { renderChatList } from './chat-list.js?v=26.12.10.03';
+import { renderMainPanel } from './chat-view.js?v=26.12.10.03';
+import { dom } from './dom.js?v=26.12.10.03';
+import { myNotificationSettings, notificationsSupported, renderNotificationSettings, requestNotificationPermission, saveNotificationSetting, sendTestNotification } from './notifications.js?v=26.12.10.03';
+import { openProfileModal } from './profile-modal.js?v=26.12.10.03';
+import { adminRightsOn, createIcon, getProfileName } from './profile-view.js?v=26.12.10.03';
+import { renderSearchResults } from './search.js?v=26.12.10.03';
+import { state } from './state.js?v=26.12.10.03';
+import { currentStatsAutoSettings, refreshStatsAuto } from './stats-auto.js?v=26.12.10.03';
+import { resetStatusForm } from './status-admin.js?v=26.12.10.03';
+import { bindBackdropClose, buildVersion, createEl, formatDayLabel, formatLastSeen, formatTime, toast } from './utils.js?v=26.12.10.03';
 
 /**
  * Настройки пользователя, безопасность, сессии и удаление аккаунта
@@ -678,9 +678,7 @@ export function initPrefs() {
   // --- Настройки (клик по логотипу): тема, приватность визита, архив ---
   dom.settingsBtn.addEventListener('click', openPrefsModal);
   dom.prefsClose.addEventListener('click', closePrefsModal);
-  dom.prefsOverlay.addEventListener('click', (event) => {
-    if (event.target === dom.prefsOverlay) closePrefsModal();
-  });
+  bindBackdropClose(dom.prefsOverlay, closePrefsModal);
 
   // --- Категории настроек: каждая открывает своё окно ---
   dom.prefsProfileBtn.addEventListener('click', () => {
@@ -713,8 +711,7 @@ export function initPrefs() {
       ColorPicker.closeColorPicker();
       overlay.classList.add('hidden');
     });
-    overlay.addEventListener('click', (event) => {
-      if (event.target !== overlay) return;
+    bindBackdropClose(overlay, () => {
       ColorPicker.closeColorPicker();
       overlay.classList.add('hidden');
     });
@@ -733,9 +730,7 @@ export function initPrefs() {
   });
   dom.prefsSessionsBtn.addEventListener('click', openSessionsModal);
   dom.sessionsClose.addEventListener('click', closeSessionsModal);
-  dom.sessionsOverlay.addEventListener('click', (event) => {
-    if (event.target === dom.sessionsOverlay) closeSessionsModal();
-  });
+  bindBackdropClose(dom.sessionsOverlay, closeSessionsModal);
   dom.sessionsRefresh.addEventListener('click', loadSessions);
   dom.sessionsRevokeOthers.addEventListener('click', revokeOtherSessionsClick);
 
@@ -795,9 +790,7 @@ export function initPrefs() {
   });
   dom.passwordClose.addEventListener('click', closePasswordModal);
   dom.passwordCancel.addEventListener('click', closePasswordModal);
-  dom.passwordOverlay.addEventListener('click', (event) => {
-    if (event.target === dom.passwordOverlay) closePasswordModal();
-  });
+  bindBackdropClose(dom.passwordOverlay, closePasswordModal);
   dom.passwordForm.addEventListener('submit', submitPasswordChange);
 
   dom.prefsAdminToggle.addEventListener('change', async () => {

@@ -1,8 +1,8 @@
-import * as Chat from '../services/chat.js?v=26.12.09.03';
-import { selectChat } from './chat-view.js?v=26.12.09.03';
-import { dom } from './dom.js?v=26.12.09.03';
-import { state } from './state.js?v=26.12.09.03';
-import { toast } from './utils.js?v=26.12.09.03';
+import * as Chat from '../services/chat.js?v=26.12.10.03';
+import { selectChat } from './chat-view.js?v=26.12.10.03';
+import { dom } from './dom.js?v=26.12.10.03';
+import { state } from './state.js?v=26.12.10.03';
+import { bindBackdropClose, toast } from './utils.js?v=26.12.10.03';
 
 /**
  * Модальное окно «Новый чат»
@@ -179,9 +179,7 @@ export function initNewChat() {
   // --- Модальное окно «Новый чат» ---
   dom.modalClose.addEventListener('click', closeModal);
   dom.modalCancel.addEventListener('click', closeModal);
-  dom.modalOverlay.addEventListener('click', (event) => {
-    if (event.target === dom.modalOverlay) closeModal();
-  });
+  bindBackdropClose(dom.modalOverlay, closeModal);
   dom.modalTabs.forEach((btn) => {
     btn.addEventListener('click', () => setModalTab(btn.dataset.tab));
   });

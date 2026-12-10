@@ -1,10 +1,10 @@
-import * as Chat from '../services/chat.js?v=26.12.09.03';
-import * as Invites from '../services/invites.js?v=26.12.09.03';
-import { dom } from './dom.js?v=26.12.09.03';
-import { copyToClipboard } from './message-menu.js?v=26.12.09.03';
-import { adminRightsOn } from './profile-view.js?v=26.12.09.03';
-import { state } from './state.js?v=26.12.09.03';
-import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.09.03';
+import * as Chat from '../services/chat.js?v=26.12.10.03';
+import * as Invites from '../services/invites.js?v=26.12.10.03';
+import { dom } from './dom.js?v=26.12.10.03';
+import { copyToClipboard } from './message-menu.js?v=26.12.10.03';
+import { adminRightsOn } from './profile-view.js?v=26.12.10.03';
+import { state } from './state.js?v=26.12.10.03';
+import { bindBackdropClose, createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.10.03';
 
 /**
  * Инвайт-коды, резерв и дополнительные юзернеймы (root-админы)
@@ -612,9 +612,7 @@ export function initAdminUsernames() {
   dom.prefsInvitesBtn.addEventListener('click', openInvitesModal);
   dom.invitesClose.addEventListener('click', closeInvitesModal);
   dom.invitesCancel.addEventListener('click', closeInvitesModal);
-  dom.invitesOverlay.addEventListener('click', (event) => {
-    if (event.target === dom.invitesOverlay) closeInvitesModal();
-  });
+  bindBackdropClose(dom.invitesOverlay, closeInvitesModal);
   dom.invitesForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!state.user || !state.rootAdmins.has(state.user.uid)) return;
@@ -646,9 +644,7 @@ export function initAdminUsernames() {
   dom.prefsReservedBtn.addEventListener('click', openReservedModal);
   dom.reservedClose.addEventListener('click', closeReservedModal);
   dom.reservedCancel.addEventListener('click', closeReservedModal);
-  dom.reservedOverlay.addEventListener('click', (event) => {
-    if (event.target === dom.reservedOverlay) closeReservedModal();
-  });
+  bindBackdropClose(dom.reservedOverlay, closeReservedModal);
   dom.reservedForm.addEventListener('submit', submitReservedAdd);
   dom.reservedRemoveForm.addEventListener('submit', submitReservedRemove);
   dom.reservedSearch.addEventListener('input', () => {
@@ -673,9 +669,7 @@ export function initAdminUsernames() {
   dom.prefsAliasesBtn.addEventListener('click', openAliasesModal);
   dom.aliasesClose.addEventListener('click', closeAliasesModal);
   dom.aliasesCancel.addEventListener('click', closeAliasesModal);
-  dom.aliasesOverlay.addEventListener('click', (event) => {
-    if (event.target === dom.aliasesOverlay) closeAliasesModal();
-  });
+  bindBackdropClose(dom.aliasesOverlay, closeAliasesModal);
   dom.aliasesForm.addEventListener('submit', submitAliases);
   dom.aliasesType.addEventListener('change', updateAliasTargetPlaceholder);
   dom.aliasesSearch.addEventListener('input', () => {

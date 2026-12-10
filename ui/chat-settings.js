@@ -1,11 +1,11 @@
-import * as Chat from '../services/chat.js?v=26.12.09.03';
-import * as ColorPicker from '../color-picker.js?v=26.12.09.03';
-import { draftAvatar, normalizeHex } from './avatar-editor.js?v=26.12.09.03';
-import { closeActiveChat } from './chat-view.js?v=26.12.09.03';
-import { dom } from './dom.js?v=26.12.09.03';
-import { adminRightsOn, applyAliasHint, applyChatAvatar, applyProfileAvatar, buildUserNameWithStatus, getChatTitle, getProfileName, hydrateUsers } from './profile-view.js?v=26.12.09.03';
-import { state } from './state.js?v=26.12.09.03';
-import { AVATAR_COLORS, createEl, toast } from './utils.js?v=26.12.09.03';
+import * as Chat from '../services/chat.js?v=26.12.10.03';
+import * as ColorPicker from '../color-picker.js?v=26.12.10.03';
+import { draftAvatar, normalizeHex } from './avatar-editor.js?v=26.12.10.03';
+import { closeActiveChat } from './chat-view.js?v=26.12.10.03';
+import { dom } from './dom.js?v=26.12.10.03';
+import { adminRightsOn, applyAliasHint, applyChatAvatar, applyProfileAvatar, buildUserNameWithStatus, getChatTitle, getProfileName, hydrateUsers } from './profile-view.js?v=26.12.10.03';
+import { state } from './state.js?v=26.12.10.03';
+import { AVATAR_COLORS, bindBackdropClose, createEl, toast } from './utils.js?v=26.12.10.03';
 
 /**
  * Настройки группы/канала, администраторы, участники и аватар чата
@@ -508,9 +508,7 @@ export function initChatSettings() {
   // --- Модальное окно «Настройки чата» (открывается из меню чата) ---
   dom.settingsClose.addEventListener('click', closeSettingsModal);
   dom.settingsCancel.addEventListener('click', closeSettingsModal);
-  dom.settingsOverlay.addEventListener('click', (event) => {
-    if (event.target === dom.settingsOverlay) closeSettingsModal();
-  });
+  bindBackdropClose(dom.settingsOverlay, closeSettingsModal);
   dom.settingsMembersBtn.addEventListener('click', () => {
     if (!state.chats.get(settingsChatId)) return;
     dom.settingsMembersOverlay.classList.remove('hidden');
@@ -526,9 +524,7 @@ export function initChatSettings() {
     [dom.settingsAdminsOverlay, dom.settingsAdminsClose],
   ].forEach(([overlay, closeBtn]) => {
     closeBtn.addEventListener('click', () => overlay.classList.add('hidden'));
-    overlay.addEventListener('click', (event) => {
-      if (event.target === overlay) overlay.classList.add('hidden');
-    });
+    bindBackdropClose(overlay, () => overlay.classList.add('hidden'));
   });
   dom.settingsTypeBtns.forEach((btn) => {
     btn.addEventListener('click', () => setSettingsTypeChoice(btn.dataset.settingsType));

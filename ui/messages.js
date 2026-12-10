@@ -1,16 +1,16 @@
-import * as Chat from '../services/chat.js?v=26.12.09.03';
-import * as Media from '../services/media.js?v=26.12.09.03';
-import * as Emoji from '../emoji.js?v=26.12.09.03';
-import { getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.09.03';
-import { buildUnreadDivider, computeUnreadDivider, isChatPanelVisible, renderPinBar, selectChat } from './chat-view.js?v=26.12.09.03';
-import { dom } from './dom.js?v=26.12.09.03';
-import { openCommentsModal } from './extras.js?v=26.12.09.03';
-import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.09.03';
-import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.09.03';
-import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.09.03';
-import { state } from './state.js?v=26.12.09.03';
-import { renderMessageMarkdown } from './markdown.js?v=26.12.09.03';
-import { createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.09.03';
+import * as Chat from '../services/chat.js?v=26.12.10.03';
+import * as Media from '../services/media.js?v=26.12.10.03';
+import * as Emoji from '../emoji.js?v=26.12.10.03';
+import { getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.10.03';
+import { buildUnreadDivider, computeUnreadDivider, isChatPanelVisible, renderPinBar, selectChat } from './chat-view.js?v=26.12.10.03';
+import { dom } from './dom.js?v=26.12.10.03';
+import { openCommentsModal } from './extras.js?v=26.12.10.03';
+import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.10.03';
+import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.10.03';
+import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.10.03';
+import { state } from './state.js?v=26.12.10.03';
+import { renderMessageMarkdown } from './markdown.js?v=26.12.10.03';
+import { bindBackdropClose, createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.10.03';
 
 /**
  * Лента сообщений: рендер, устойчивый скролл, прочтение, опросы, просмотры
@@ -1544,8 +1544,8 @@ function initMediaLightboxOnce() {
     if (!document.fullscreenElement) dom.mediaLightbox.requestFullscreen?.().catch(() => {});
     else document.exitFullscreen?.().catch(() => {});
   });
-  dom.mediaLightbox.addEventListener('click', (event) => {
-    if (event.target === dom.mediaLightbox || event.target === dom.mediaLightboxStage) closeMediaLightbox();
+  bindBackdropClose(dom.mediaLightbox, closeMediaLightbox, {
+    isBackdropTarget: (target) => target === dom.mediaLightbox || target === dom.mediaLightboxStage,
   });
   dom.mediaLightboxStage?.addEventListener('wheel', (event) => {
     event.preventDefault();

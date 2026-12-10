@@ -1,4 +1,4 @@
-import { dom } from './dom.js?v=26.12.09.03';
+import { dom } from './dom.js?v=26.12.10.03';
 
 /**
  * Общие утилиты и всплывающие сообщения
@@ -107,6 +107,53 @@ export function createEl(tag, className = '', text = null) {
   if (className) node.className = className;
   if (text !== null) node.textContent = text;
   return node;
+}
+
+/**
+ * Закрыть окно по клику на фон, не реагируя на выход указателя из окна.
+ *
+ * Одного `event.target` у click недостаточно: при выделении текста pointerdown
+ * начинается внутри формы, а pointerup может закончиться на overlay — браузер
+ * тогда сообщает о клике по фону. Запоминаем место начала жеста и закрываем
+ * только настоящий клик по фону. Небольшое перемещение также считается
+ * перетаскиванием, а не кликом.
+ */
+export function bindBackdropClose(overlay, close, {
+  isBackdropTarget = (target) => target === overlay,
+  moveTolerance = 8,
+} = {}) {
+  if (!overlay || typeof close !== 'function') return;
+
+  let pointerDown = null;
+
+  overlay.addEventListener('pointerdown', (event) => {
+    pointerDown = {
+      target: event.target,
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      moved: false,
+    };
+  }, true);
+
+  overlay.addEventListener('pointermove', (event) => {
+    if (!pointerDown || pointerDown.pointerId !== event.pointerId) return;
+    if (Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y) > moveTolerance) {
+      pointerDown.moved = true;
+    }
+  }, true);
+
+  overlay.addEventListener('pointercancel', (event) => {
+    if (!pointerDown || pointerDown.pointerId === event.pointerId) pointerDown = null;
+  }, true);
+
+  overlay.addEventListener('click', (event) => {
+    const press = pointerDown;
+    pointerDown = null;
+    if (!press || press.moved) return;
+    if (!isBackdropTarget(press.target) || !isBackdropTarget(event.target)) return;
+    close();
+  });
 }
 
 /* ============================================================
