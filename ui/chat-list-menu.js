@@ -1,11 +1,11 @@
-import * as Chat from '../services/chat.js?v=26.12.10.03';
-import { getChatMeta, scheduleChatListRender, sortedChats } from './chat-list.js?v=26.12.10.03';
-import { dom } from './dom.js?v=26.12.10.03';
-import { applyExternalUnreadReset, scrollMessagesToBottom } from './messages.js?v=26.12.10.03';
-import { NOTIFY_MUTE_OPTIONS, applyChatMute, chatMuteInfo, chatMuteLabel } from './notifications.js?v=26.12.10.03';
-import { createIcon } from './profile-view.js?v=26.12.10.03';
-import { state } from './state.js?v=26.12.10.03';
-import { bindBackdropClose, createEl, toast } from './utils.js?v=26.12.10.03';
+import * as Chat from '../services/chat.js?v=26.12.10.04';
+import { getChatMeta, scheduleChatListRender, sortedChats } from './chat-list.js?v=26.12.10.04';
+import { dom } from './dom.js?v=26.12.10.04';
+import { applyExternalUnreadReset, scrollMessagesToBottom } from './messages.js?v=26.12.10.04';
+import { NOTIFY_MUTE_OPTIONS, applyChatMute, chatMuteInfo, chatMuteLabel } from './notifications.js?v=26.12.10.04';
+import { createIcon } from './profile-view.js?v=26.12.10.04';
+import { state } from './state.js?v=26.12.10.04';
+import { bindBackdropClose, createEl, toast } from './utils.js?v=26.12.10.04';
 
 /**
  * Меню чата в списке (ПКМ / долгое нажатие): закрепить, архив, папки
