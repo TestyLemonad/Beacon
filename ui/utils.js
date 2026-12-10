@@ -1,4 +1,4 @@
-import { dom } from './dom.js?v=26.12.10.03';
+import { dom } from './dom.js?v=26.12.10.04';
 
 /**
  * Общие утилиты и всплывающие сообщения
@@ -47,7 +47,7 @@ export function formatListTime(unixSeconds) {
   return date.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' });
 }
 
-/** unix-секунды -> «был(а) в сети недавно / ЧЧ:ММ / вчера / дата». */
+/** unix-секунды -> «недавно / 5 минут назад / сегодня в ЧЧ:ММ / вчера / дата». */
 export function formatLastSeen(unixSecondsOrMs) {
   let value = Number(unixSecondsOrMs) || 0;
   if (!value) return 'недавно';
@@ -55,8 +55,8 @@ export function formatLastSeen(unixSecondsOrMs) {
   const date = new Date(value * 1000);
   const now = new Date();
   const diffMin = Math.floor((now - date) / 60000);
-  if (diffMin < 2) return 'только что';
-  if (diffMin < 60) return `${diffMin} мин назад`;
+  if (diffMin < 2) return 'недавно';
+  if (diffMin < 60) return `${diffMin} ${plural(diffMin, ['минуту', 'минуты', 'минут'])} назад`;
   const today = date.toDateString() === now.toDateString();
   if (today) return `сегодня в ${formatTime(value)}`;
   const yesterday = new Date(now);

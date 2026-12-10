@@ -1,22 +1,22 @@
-import * as Auth from '../services/auth.js?v=26.12.10.03';
-import * as Chat from '../services/chat.js?v=26.12.10.03';
-import * as ColorPicker from '../color-picker.js?v=26.12.10.03';
-import * as Sessions from '../services/sessions.js?v=26.12.10.03';
-import { closeTargetAdmin, refreshReservedNameCache, refreshUsernameAdminBlocks } from './admin-target.js?v=26.12.10.03';
-import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.10.03';
-import { logoutCurrentUser, passwordResetError } from './auth-screen.js?v=26.12.10.03';
-import { archivedChats } from './chat-list-menu.js?v=26.12.10.03';
-import { renderChatList } from './chat-list.js?v=26.12.10.03';
-import { renderMainPanel } from './chat-view.js?v=26.12.10.03';
-import { dom } from './dom.js?v=26.12.10.03';
-import { myNotificationSettings, notificationsSupported, renderNotificationSettings, requestNotificationPermission, saveNotificationSetting, sendTestNotification } from './notifications.js?v=26.12.10.03';
-import { openProfileModal } from './profile-modal.js?v=26.12.10.03';
-import { adminRightsOn, createIcon, getProfileName } from './profile-view.js?v=26.12.10.03';
-import { renderSearchResults } from './search.js?v=26.12.10.03';
-import { state } from './state.js?v=26.12.10.03';
-import { currentStatsAutoSettings, refreshStatsAuto } from './stats-auto.js?v=26.12.10.03';
-import { resetStatusForm } from './status-admin.js?v=26.12.10.03';
-import { bindBackdropClose, buildVersion, createEl, formatDayLabel, formatLastSeen, formatTime, toast } from './utils.js?v=26.12.10.03';
+import * as Auth from '../services/auth.js?v=26.12.10.04';
+import * as Chat from '../services/chat.js?v=26.12.10.04';
+import * as ColorPicker from '../color-picker.js?v=26.12.10.04';
+import * as Sessions from '../services/sessions.js?v=26.12.10.04';
+import { closeTargetAdmin, refreshReservedNameCache, refreshUsernameAdminBlocks } from './admin-target.js?v=26.12.10.04';
+import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.10.04';
+import { logoutCurrentUser, passwordResetError } from './auth-screen.js?v=26.12.10.04';
+import { archivedChats } from './chat-list-menu.js?v=26.12.10.04';
+import { renderChatList } from './chat-list.js?v=26.12.10.04';
+import { renderMainPanel } from './chat-view.js?v=26.12.10.04';
+import { dom } from './dom.js?v=26.12.10.04';
+import { myNotificationSettings, notificationsSupported, renderNotificationSettings, requestNotificationPermission, saveNotificationSetting, sendTestNotification } from './notifications.js?v=26.12.10.04';
+import { openProfileModal } from './profile-modal.js?v=26.12.10.04';
+import { adminRightsOn, createIcon, getProfileName } from './profile-view.js?v=26.12.10.04';
+import { renderSearchResults } from './search.js?v=26.12.10.04';
+import { state } from './state.js?v=26.12.10.04';
+import { currentStatsAutoSettings, refreshStatsAuto } from './stats-auto.js?v=26.12.10.04';
+import { resetStatusForm } from './status-admin.js?v=26.12.10.04';
+import { bindBackdropClose, buildVersion, createEl, formatDayLabel, formatLastSeen, formatTime, toast } from './utils.js?v=26.12.10.04';
 
 /**
  * Настройки пользователя, безопасность, сессии и удаление аккаунта
@@ -327,6 +327,24 @@ async function submitPasswordChange(event) {
  *  Активные сессии (отдельное окно из настроек)
  * ============================================================ */
 
+let sessionsTick = null;      // интервал пересчёта «Активность: …» в открытом окне
+let sessionRows = [];         // отрисованные строки: [{ node, session, created }]
+
+/** Строка метаданных сессии: «Активность» пересчитывается по текущему времени. */
+function sessionMetaText(session, created) {
+  const meta = [`Активность: ${formatLastSeen(session.lastActive)}`];
+  if (created) meta.push(`Вход: ${formatDayLabel(created)}, ${formatTime(created)}`);
+  return meta.join(' · ');
+}
+
+/** Пересчитать «Активность: …» в открытом окне сессий (время отсутствия идёт в реальном времени). */
+function tickSessionsMeta() {
+  for (const row of sessionRows) {
+    const text = sessionMetaText(row.session, row.created);
+    if (row.node.textContent !== text) row.node.textContent = text;
+  }
+}
+
 function openSessionsModal() {
   if (!state.user) return;
   dom.sessionsError.classList.add('hidden');
@@ -334,9 +352,13 @@ function openSessionsModal() {
   dom.sessionsList.innerHTML = '';
   dom.sessionsOverlay.classList.remove('hidden');
   loadSessions();
+  clearInterval(sessionsTick);
+  sessionsTick = setInterval(tickSessionsMeta, 5000);
 }
 
 export function closeSessionsModal() {
+  clearInterval(sessionsTick);
+  sessionsTick = null;
   dom.sessionsOverlay.classList.add('hidden');
 }
 
@@ -376,6 +398,7 @@ function renderSessions(sessions) {
   });
 
   dom.sessionsList.innerHTML = '';
+  sessionRows = [];
   dom.sessionsEmpty.classList.toggle('hidden', sorted.length > 0);
 
   const others = sorted.filter((session) => session.id !== currentId);
@@ -395,10 +418,10 @@ function renderSessions(sessions) {
     if (isCurrent) title.append(createEl('span', 'session-current', 'это устройство'));
 
     const created = Number(session.createdAt) || 0;
-    const meta = [`Активность: ${formatLastSeen(session.lastActive)}`];
-    if (created) meta.push(`Вход: ${formatDayLabel(created)}, ${formatTime(created)}`);
-    body.append(title, createEl('div', 'session-meta', meta.join(' · ')));
+    const metaNode = createEl('div', 'session-meta', sessionMetaText(session, created));
+    body.append(title, metaNode);
     row.append(body);
+    sessionRows.push({ node: metaNode, session, created });
 
     if (!isCurrent) {
       const btn = createEl('button', 'btn ghost session-revoke', 'Завершить');

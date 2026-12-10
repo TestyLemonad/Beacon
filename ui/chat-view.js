@@ -1,12 +1,12 @@
-import { updatePushFocus } from '../services/push.js?v=26.12.10.03';
-import * as Chat from '../services/chat.js?v=26.12.10.03';
-import * as Emoji from '../emoji.js?v=26.12.10.03';
-import { updateCallButtons } from './calls.js?v=26.12.10.03';
-import { renderChatList } from './chat-list.js?v=26.12.10.03';
-import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=26.12.10.03';
-import { autoGrowComposer, cancelComposerMode, clearOwnTyping, resetComposerAttachments, restoreDraftIntoComposer } from './composer.js?v=26.12.10.03';
-import { dom } from './dom.js?v=26.12.10.03';
-import { closeMsgMenu } from './message-menu.js?v=26.12.10.03';
+import { updatePushFocus } from '../services/push.js?v=26.12.10.04';
+import * as Chat from '../services/chat.js?v=26.12.10.04';
+import * as Emoji from '../emoji.js?v=26.12.10.04';
+import { updateCallButtons } from './calls.js?v=26.12.10.04';
+import { renderChatList } from './chat-list.js?v=26.12.10.04';
+import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=26.12.10.04';
+import { autoGrowComposer, cancelComposerMode, clearOwnTyping, resetComposerAttachments, restoreDraftIntoComposer } from './composer.js?v=26.12.10.04';
+import { dom } from './dom.js?v=26.12.10.04';
+import { closeMsgMenu } from './message-menu.js?v=26.12.10.04';
 import {
   applyExternalUnreadReset,
   buildMessageText,
@@ -22,11 +22,11 @@ import {
   resetMessages,
   scheduleMessagesRender,
   updateScrollBottomButton,
-} from './messages.js?v=26.12.10.03';
-import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.10.03';
-import { exitSearchMode, syncChatUrl } from './search.js?v=26.12.10.03';
-import { state } from './state.js?v=26.12.10.03';
-import { createEl, plural, toast } from './utils.js?v=26.12.10.03';
+} from './messages.js?v=26.12.10.04';
+import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.10.04';
+import { exitSearchMode, syncChatUrl } from './search.js?v=26.12.10.04';
+import { state } from './state.js?v=26.12.10.04';
+import { createEl, plural, toast } from './utils.js?v=26.12.10.04';
 
 /**
  * Активный чат, предпросмотр канала, закрепы и лента
@@ -34,7 +34,7 @@ import { createEl, plural, toast } from './utils.js?v=26.12.10.03';
  * Beacon — часть UI-слоя, вынесенная из app.js.
  */
 
-let typingTick = null;              // интервал пересчёта строки «печатает…»
+let statusTick = null;              // интервал живого пересчёта строки статуса («печатает…», «был(а) …»)
 let pinBarSignature = null;         // подпись плашки закрепа (пропуск лишних перерисовок)
 
 /* ============================================================
@@ -116,11 +116,14 @@ export function setupChatScoped(chatId, chat) {
     }
   }
 
-  // Строка «печатает…» гаснет сама, когда запись устаревает.
-  clearInterval(typingTick);
-  typingTick = setInterval(() => {
+  // Строка «печатает…» гаснет сама, когда запись устаревает, а «был(а) …»
+  // пересчитывается по текущему времени: время отсутствия тикает в реальном
+  // времени («недавно» → «5 минут назад» → «сегодня в ЧЧ:ММ») без обновлений
+  // с сервера.
+  clearInterval(statusTick);
+  statusTick = setInterval(() => {
     if (!state.activeChatId) return;
-    if (state.typingMap.size || activeTypers().length) updateChatStatus();
+    updateChatStatus();
   }, 2500);
 }
 
@@ -217,7 +220,8 @@ export function updateChatStatus() {
   if (!chat) return;
 
   const info = chat.type === 'private' ? getPeerPresenceInfo(chat) : null;
-  dom.chatStatus.textContent = getChatStatus(chat);
+  const statusText = getChatStatus(chat);
+  if (dom.chatStatus.textContent !== statusText) dom.chatStatus.textContent = statusText;
   dom.chatStatus.classList.toggle(
     'status-typing',
     Boolean(info && info.className === 'status-typing') || (chat.type === 'group' && activeTypers().length > 0),
@@ -225,7 +229,7 @@ export function updateChatStatus() {
   dom.chatStatus.classList.toggle('status-online', Boolean(info && info.className === 'status-online'));
 
   if (info) {
-    dom.chatMenuPresence.textContent = info.text;
+    if (dom.chatMenuPresence.textContent !== info.text) dom.chatMenuPresence.textContent = info.text;
     dom.chatMenuPresence.classList.toggle('status-typing', info.className === 'status-typing');
     dom.chatMenuPresence.classList.toggle('status-online', info.className === 'status-online');
     dom.chatMenuPresence.classList.remove('hidden');
@@ -590,10 +594,10 @@ export function initChatView() {
   dom.pinBar.addEventListener('click', cyclePin);
 }
 
-/** Сбросить таймер строки «печатает…» и плашку закрепа (при выходе). */
+/** Сбросить таймер строки статуса («печатает…», «был(а) …») и плашку закрепа (при выходе). */
 function resetChatView() {
-  clearInterval(typingTick);
-  typingTick = null;
+  clearInterval(statusTick);
+  statusTick = null;
   pinBarSignature = null;
 }
 

@@ -10,7 +10,7 @@
  * Публичные цифры берутся из /public_stats; если правила базы ещё не
  * опубликованы, показывается статический снимок public-stats.json.
  */
-import { displayName } from '../services/stats-core.js?v=26.12.10.03';
+import { displayName } from '../services/stats-core.js?v=26.12.10.04';
 
 /*
  * Firebase подключается лениво: вкладка «Обзор» должна открываться и без
@@ -127,9 +127,9 @@ function timeAgo(seconds) {
   if (!value) return 'давно';
   const diff = Math.max(0, Math.floor(Date.now() / 1000) - value);
   if (diff < 60) return 'только что';
-  if (diff < 3600) return `${Math.floor(diff / 60)} мин назад`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} ч назад`;
-  if (diff < 86400 * 7) return `${Math.floor(diff / 86400)} дн назад`;
+  if (diff < 3600) return `${withPlural(Math.floor(diff / 60), ['минуту', 'минуты', 'минут'])} назад`;
+  if (diff < 86400) return `${withPlural(Math.floor(diff / 3600), ['час', 'часа', 'часов'])} назад`;
+  if (diff < 86400 * 7) return `${withPlural(Math.floor(diff / 86400), ['день', 'дня', 'дней'])} назад`;
   return formatDay(value);
 }
 
@@ -528,7 +528,7 @@ function syncAuthUi() {
 
 async function loadStaticSnapshot() {
   try {
-    const response = await fetch('./public-stats.json?v=26.12.10.03', { cache: 'no-store' });
+    const response = await fetch('./public-stats.json?v=26.12.10.04', { cache: 'no-store' });
     if (!response.ok) return null;
     return await response.json();
   } catch (error) {
@@ -725,11 +725,7 @@ function renderMe(stats) {
   info.append(el('p', 'dash-profile-meta', meta.join(' · ')));
   profileNode.append(avatar, info);
 
-  const subtitle = $('me-subtitle');
-  if (subtitle) {
-    const handle = profile.username && !myName.startsWith('@') ? ` (@${profile.username})` : '';
-    subtitle.textContent = `Аккаунт ${myName}${handle}. Данные обновлены ${timeAgo(stats.generatedAt)}.`;
-  }
+  renderMeTimes(stats);
 
   renderMetrics($('me-cards'), [
     { value: stats.messages.total, label: 'моих сообщений', hint: `${formatNumber(stats.messages.today)} сегодня` },
@@ -787,6 +783,22 @@ function renderMe(stats) {
     channelRows,
     'Вы пока не владеете каналами и не администрируете их',
   );
+}
+
+/**
+ * Строки карточки аккаунта с относительным временем: «Данные обновлены …»,
+ * «Статус: был(а) …», «Последняя активная сессия». Вызываются при отрисовке
+ * и затем по таймеру — время отсутствия идёт в реальном времени.
+ */
+function renderMeTimes(stats) {
+  const profile = stats.profile || {};
+  const myName = String(profile.name || '').trim() || displayName(profile, stats.uid);
+
+  const subtitle = $('me-subtitle');
+  if (subtitle) {
+    const handle = profile.username && !myName.startsWith('@') ? ` (@${profile.username})` : '';
+    subtitle.textContent = `Аккаунт ${myName}${handle}. Данные обновлены ${timeAgo(stats.generatedAt)}.`;
+  }
 
   const profileFlags = [
     profile.hasUsername ? 'юзернейм' : '',
@@ -1682,8 +1694,8 @@ async function connectFirebase() {
   try {
     const [authModule, config, statsModule] = await Promise.all([
       import('https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js'),
-      import('../firebase-config.js?v=26.12.10.03'),
-      import('../services/stats.js?v=26.12.10.03'),
+      import('../firebase-config.js?v=26.12.10.04'),
+      import('../services/stats.js?v=26.12.10.04'),
     ]);
     Firebase = authModule;
     auth = config.auth;
@@ -1745,6 +1757,15 @@ function init() {
   state.channels.requested = initial.channel;
   setTab('overview', { updateHash: false });
   loadOverview();
+
+  // «Был(а) …» и «обновлено …» в карточке аккаунта пересчитываются по текущему
+  // времени — время отсутствия идёт в реальном времени без перезагрузки страницы.
+  window.setInterval(() => {
+    const stats = state.me.data;
+    if (stats && state.me.loadedUid === state.uid && state.activeTab === 'me') {
+      renderMeTimes(stats);
+    }
+  }, 5000);
 
   connectFirebase();
 }
