@@ -1,15 +1,16 @@
-import { closeTargetAdmin } from './admin-target.js?v=26.12.10.04';
-import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.10.04';
-import { closeChatCtxMenu } from './chat-list-menu.js?v=26.12.10.04';
-import { closeArchiveModal, closeDevPromoModal } from './chat-list.js?v=26.12.10.04';
-import { closeChatMenu } from './chat-menu.js?v=26.12.10.04';
-import { closeSettingsModal } from './chat-settings.js?v=26.12.10.04';
-import { dom } from './dom.js?v=26.12.10.04';
-import { closeCommentsModal, closePollModal, closeStatsModal } from './extras.js?v=26.12.10.04';
-import { closeDeleteChoice, closeForwardModal, closeMsgMenu, stopTextSelection } from './message-menu.js?v=26.12.10.04';
-import { closeModal } from './new-chat.js?v=26.12.10.04';
-import { closePrefsModal, closeSessionsModal, closeTopPrefsPage } from './prefs.js?v=26.12.10.04';
-import { closeProfileModal } from './profile-modal.js?v=26.12.10.04';
+import { closeTargetAdmin } from './admin-target.js?v=26.12.11.01';
+import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.11.01';
+import { closeChatCtxMenu } from './chat-list-menu.js?v=26.12.11.01';
+import { closeArchiveModal, closeDevPromoModal } from './chat-list.js?v=26.12.11.01';
+import { closeChatMenu } from './chat-menu.js?v=26.12.11.01';
+import { closeAttachMenu } from './composer.js?v=26.12.11.01';
+import { closeSettingsModal } from './chat-settings.js?v=26.12.11.01';
+import { dom } from './dom.js?v=26.12.11.01';
+import { closeCommentsModal, closePollModal, closeStatsModal } from './extras.js?v=26.12.11.01';
+import { closeDeleteChoice, closeForwardModal, closeMsgMenu, stopTextSelection } from './message-menu.js?v=26.12.11.01';
+import { closeModal } from './new-chat.js?v=26.12.11.01';
+import { closePrefsModal, closeSessionsModal, closeTopPrefsPage } from './prefs.js?v=26.12.11.01';
+import { closeProfileModal } from './profile-modal.js?v=26.12.11.01';
 
 /**
  * Глобальные горячие клавиши, Escape и запрет масштабирования
@@ -22,6 +23,11 @@ export function initHotkeys() {
   // --- Escape закрывает верхнюю открытую модалку ---
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
+    // Меню скрепки в композере — самое верхнее из всплывающих.
+    if (dom.composerAttachMenu && !dom.composerAttachMenu.classList.contains('hidden')) {
+      closeAttachMenu({ focus: true });
+      return;
+    }
     if (!dom.chatCtxOverlay.classList.contains('hidden')) {
       closeChatCtxMenu();
       return;

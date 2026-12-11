@@ -1,13 +1,14 @@
-import * as Chat from '../services/chat.js?v=26.12.10.04';
-import * as Media from '../services/media.js?v=26.12.10.04';
-import * as Emoji from '../emoji.js?v=26.12.10.04';
-import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.10.04';
-import { dom } from './dom.js?v=26.12.10.04';
-import { toggleReaction } from './message-menu.js?v=26.12.10.04';
-import { scrollMessagesToBottom } from './messages.js?v=26.12.10.04';
-import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.12.10.04';
-import { state } from './state.js?v=26.12.10.04';
-import { isTouchDevice, toast } from './utils.js?v=26.12.10.04';
+import * as Chat from '../services/chat.js?v=26.12.11.01';
+import * as Media from '../services/media.js?v=26.12.11.01';
+import * as Emoji from '../emoji.js?v=26.12.11.01';
+import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.11.01';
+import { dom } from './dom.js?v=26.12.11.01';
+import { openPollModal } from './extras.js?v=26.12.11.01';
+import { toggleReaction } from './message-menu.js?v=26.12.11.01';
+import { scrollMessagesToBottom } from './messages.js?v=26.12.11.01';
+import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.12.11.01';
+import { state } from './state.js?v=26.12.11.01';
+import { isTouchDevice, toast } from './utils.js?v=26.12.11.01';
 
 /**
  * Поле ввода, черновики, отправка, ответ и редактирование
@@ -821,6 +822,114 @@ function hideDropOverlay() {
   }, 80);
 }
 
+/* ============================================================
+ *  Меню скрепки: опрос или файл
+ *  Скрепка в поле ввода открывает небольшую модалку (как в Telegram),
+ *  чтобы не держать отдельные кнопки «опрос» и «файл» в композере.
+ *  На ПК — поповер у кнопки, на мобильных — панель снизу.
+ * ============================================================ */
+
+let attachMenuOpen = false;
+
+function isAttachSheet() {
+  return window.matchMedia?.('(max-width: 768px)').matches ?? window.innerWidth <= 768;
+}
+
+/** Поставить меню у скрепки (ПК). На мобильных позицию задаёт CSS-панель снизу. */
+function positionAttachMenu() {
+  const root = dom.composerAttachMenu;
+  const trigger = dom.attachBtn;
+  if (!root || !trigger) return;
+  root.style.left = '';
+  root.style.top = '';
+  if (root.classList.contains('composer-attach-menu--sheet')) return;
+
+  const rect = trigger.getBoundingClientRect();
+  const margin = 8;
+  const width = root.offsetWidth || 304;
+  const height = root.offsetHeight || 132;
+
+  let left = rect.right - width;
+  left = Math.max(margin, Math.min(left, window.innerWidth - width - margin));
+
+  // Меню раскрывается вверх: композер всегда у нижнего края окна.
+  let top = rect.top - height - margin;
+  if (top < margin) top = rect.bottom + margin;
+  top = Math.max(margin, Math.min(top, window.innerHeight - height - margin));
+
+  root.style.left = `${Math.round(left)}px`;
+  root.style.top = `${Math.round(top)}px`;
+}
+
+export function closeAttachMenu({ focus = false } = {}) {
+  if (!attachMenuOpen) return;
+  attachMenuOpen = false;
+  dom.composerAttachOverlay?.classList.add('hidden');
+  dom.composerAttachOverlay?.classList.remove('composer-attach-overlay--sheet');
+  dom.composerAttachMenu?.classList.add('hidden');
+  dom.composerAttachMenu?.classList.remove('composer-attach-menu--sheet');
+  dom.attachBtn?.classList.remove('is-open');
+  dom.attachBtn?.setAttribute('aria-expanded', 'false');
+  if (focus && dom.attachBtn?.offsetParent !== null) {
+    dom.attachBtn.focus({ preventScroll: true });
+  }
+}
+
+/** Открыть меню скрепки. */
+export function openAttachMenu() {
+  if (!dom.composerAttachMenu || !dom.attachBtn) return;
+  if (!state.activeChatId || !state.user || isUploadingAttachment) return;
+
+  const sheet = isAttachSheet();
+  attachMenuOpen = true;
+  dom.composerAttachOverlay?.classList.remove('hidden');
+  dom.composerAttachOverlay?.classList.toggle('composer-attach-overlay--sheet', sheet);
+  dom.composerAttachMenu.classList.remove('hidden');
+  dom.composerAttachMenu.classList.toggle('composer-attach-menu--sheet', sheet);
+  dom.attachBtn.classList.add('is-open');
+  dom.attachBtn.setAttribute('aria-expanded', 'true');
+
+  if (sheet) {
+    dom.attachBtn.blur?.();
+  } else {
+    positionAttachMenu();
+    // Как в Telegram: в меню сразу активен первый пункт, Enter выбирает его.
+    requestAnimationFrame(() => {
+      if (attachMenuOpen) dom.attachMenuPoll?.focus({ preventScroll: true });
+    });
+  }
+}
+
+function toggleAttachMenu() {
+  if (attachMenuOpen) closeAttachMenu();
+  else openAttachMenu();
+}
+
+/** «Файл»: системный диалог выбора файлов. */
+function pickAttachmentFiles() {
+  closeAttachMenu();
+  if (!state.activeChatId || !state.user || isUploadingAttachment) return;
+  // Не даём открыть системный диалог, если места в альбоме уже нет.
+  if (remainingSlots() <= 0) {
+    toast(`К сообщению уже прикреплено ${MAX_ATTACHMENTS_PER_MESSAGE} файлов`, 'error');
+    return;
+  }
+  dom.attachInput?.click();
+}
+
+/** Перемещение стрелками между пунктами меню (role="menu"). */
+function moveAttachMenuFocus(event) {
+  const items = [dom.attachMenuPoll, dom.attachMenuFile].filter(Boolean);
+  if (!items.length) return;
+  const index = items.indexOf(document.activeElement);
+  let next = index;
+  if (event.key === 'ArrowDown') next = index < 0 ? 0 : (index + 1) % items.length;
+  else if (event.key === 'ArrowUp') next = index < 0 ? items.length - 1 : (index - 1 + items.length) % items.length;
+  else return;
+  event.preventDefault();
+  items[next].focus({ preventScroll: true });
+}
+
 /** Навесить обработчики интерфейса этого модуля. */
 export function initComposer() {
   // --- Панель чата ---
@@ -881,16 +990,33 @@ export function initComposer() {
     window.setTimeout(autoGrowComposer, 0);
   });
 
-  if (dom.attachBtn && dom.attachInput) {
-    dom.attachBtn.addEventListener('click', () => {
-      if (!state.activeChatId || !state.user || isUploadingAttachment) return;
-      // Не даём открыть системный диалог, если места в альбоме уже нет.
-      if (remainingSlots() <= 0) {
-        toast(`К сообщению уже прикреплено ${MAX_ATTACHMENTS_PER_MESSAGE} файлов`, 'error');
+  // Скрепка открывает меню «Опрос / Файл» (как в Telegram).
+  if (dom.attachBtn) {
+    dom.attachBtn.addEventListener('click', toggleAttachMenu);
+  }
+  if (dom.composerAttachMenu) {
+    dom.composerAttachMenu.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeAttachMenu({ focus: true });
         return;
       }
-      dom.attachInput.click();
+      if (event.key === 'Tab') {
+        closeAttachMenu();
+        return;
+      }
+      moveAttachMenuFocus(event);
     });
+  }
+  dom.attachMenuPoll?.addEventListener('click', () => {
+    // Окно опроса открывается поверх: сначала убираем меню, иначе оно
+    // останется висеть под модалкой.
+    closeAttachMenu();
+    openPollModal();
+  });
+  dom.attachMenuFile?.addEventListener('click', pickAttachmentFiles);
+  dom.composerAttachOverlay?.addEventListener('click', () => closeAttachMenu());
+  if (dom.attachInput) {
     dom.attachInput.addEventListener('change', () => {
       const files = dom.attachInput.files;
       if (files && files.length) addAttachmentFiles(files);
@@ -898,6 +1024,13 @@ export function initComposer() {
       dom.attachInput.value = '';
     });
   }
+  // Меню привязано к кнопке: при ресайзе переезжает вместе с ней, а при
+  // переходе в мобильную раскладку закрывается (там меню — панель снизу).
+  window.addEventListener('resize', () => {
+    if (!attachMenuOpen) return;
+    if (isAttachSheet()) closeAttachMenu();
+    else positionAttachMenu();
+  });
 
   if (dom.composerAttachmentsClear) {
     dom.composerAttachmentsClear.addEventListener('click', () => {

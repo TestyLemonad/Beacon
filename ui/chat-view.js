@@ -1,12 +1,12 @@
-import { updatePushFocus } from '../services/push.js?v=26.12.10.04';
-import * as Chat from '../services/chat.js?v=26.12.10.04';
-import * as Emoji from '../emoji.js?v=26.12.10.04';
-import { updateCallButtons } from './calls.js?v=26.12.10.04';
-import { renderChatList } from './chat-list.js?v=26.12.10.04';
-import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=26.12.10.04';
-import { autoGrowComposer, cancelComposerMode, clearOwnTyping, resetComposerAttachments, restoreDraftIntoComposer } from './composer.js?v=26.12.10.04';
-import { dom } from './dom.js?v=26.12.10.04';
-import { closeMsgMenu } from './message-menu.js?v=26.12.10.04';
+import { updatePushFocus } from '../services/push.js?v=26.12.11.01';
+import * as Chat from '../services/chat.js?v=26.12.11.01';
+import * as Emoji from '../emoji.js?v=26.12.11.01';
+import { updateCallButtons } from './calls.js?v=26.12.11.01';
+import { renderChatList } from './chat-list.js?v=26.12.11.01';
+import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=26.12.11.01';
+import { autoGrowComposer, cancelComposerMode, clearOwnTyping, resetComposerAttachments, restoreDraftIntoComposer } from './composer.js?v=26.12.11.01';
+import { dom } from './dom.js?v=26.12.11.01';
+import { closeMsgMenu } from './message-menu.js?v=26.12.11.01';
 import {
   applyExternalUnreadReset,
   buildMessageText,
@@ -22,11 +22,11 @@ import {
   resetMessages,
   scheduleMessagesRender,
   updateScrollBottomButton,
-} from './messages.js?v=26.12.10.04';
-import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.10.04';
-import { exitSearchMode, syncChatUrl } from './search.js?v=26.12.10.04';
-import { state } from './state.js?v=26.12.10.04';
-import { createEl, plural, toast } from './utils.js?v=26.12.10.04';
+} from './messages.js?v=26.12.11.01';
+import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.11.01';
+import { exitSearchMode, syncChatUrl } from './search.js?v=26.12.11.01';
+import { state } from './state.js?v=26.12.11.01';
+import { createEl, plural, toast } from './utils.js?v=26.12.11.01';
 
 /**
  * Активный чат, предпросмотр канала, закрепы и лента
@@ -416,7 +416,6 @@ export function renderMainPanel() {
   dom.messageInput.disabled = !canPost;
   dom.sendBtn.disabled = !canPost;
   dom.emojiBtn.disabled = !canPost;
-  dom.pollBtn.disabled = !canPost;
   if (dom.attachBtn) dom.attachBtn.disabled = !canPost;
   dom.messageInput.placeholder = canPost ? 'Сообщение...' : 'Просмотр';
   dom.channelLocked.classList.toggle('hidden', !(chat?.type === 'channel' && !canPost));

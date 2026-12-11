@@ -1,12 +1,12 @@
-import * as Chat from '../services/chat.js?v=26.12.10.04';
-import * as Emoji from '../emoji.js?v=26.12.10.04';
-import { sortedChats } from './chat-list.js?v=26.12.10.04';
-import { setComposerMode } from './composer.js?v=26.12.10.04';
-import { dom } from './dom.js?v=26.12.10.04';
-import { openCommentsModal } from './extras.js?v=26.12.10.04';
-import { adminRightsOn, applyChatAvatar, buildNameWithStatus, chatItemStatus, createIcon, getChatTitle, getSenderName } from './profile-view.js?v=26.12.10.04';
-import { state } from './state.js?v=26.12.10.04';
-import { REACTIONS_TOP, bindBackdropClose, createEl, toast } from './utils.js?v=26.12.10.04';
+import * as Chat from '../services/chat.js?v=26.12.11.01';
+import * as Emoji from '../emoji.js?v=26.12.11.01';
+import { sortedChats } from './chat-list.js?v=26.12.11.01';
+import { setComposerMode } from './composer.js?v=26.12.11.01';
+import { dom } from './dom.js?v=26.12.11.01';
+import { openCommentsModal } from './extras.js?v=26.12.11.01';
+import { adminRightsOn, applyChatAvatar, buildNameWithStatus, chatItemStatus, createIcon, getChatTitle, getSenderName } from './profile-view.js?v=26.12.11.01';
+import { state } from './state.js?v=26.12.11.01';
+import { REACTIONS_TOP, bindBackdropClose, createEl, toast } from './utils.js?v=26.12.11.01';
 
 /**
  * Меню сообщения: реакции, ответ, правка, пересылка, закреп, удаление

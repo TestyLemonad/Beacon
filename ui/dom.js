@@ -152,6 +152,10 @@ export const dom = {
   composerContextCancel: $('composer-context-cancel'),
   attachBtn: $('attach-btn'),
   attachInput: $('attach-input'),
+  composerAttachOverlay: $('composer-attach-overlay'),
+  composerAttachMenu: $('composer-attach-menu'),
+  attachMenuPoll: $('attach-menu-poll'),
+  attachMenuFile: $('attach-menu-file'),
   composerAttachment: $('composer-attachment'),
   composerAttachmentTitle: $('composer-attachment-title'),
   composerAttachmentsList: $('composer-attachments-list'),
@@ -418,8 +422,7 @@ export const dom = {
   archiveList: $('archive-list'),
   archiveEmpty: $('archive-empty'),
 
-  // Создание опроса
-  pollBtn: $('poll-btn'),
+  // Создание опроса (пункт «Опрос» живёт в меню скрепки)
   pollOverlay: $('poll-overlay'),
   pollClose: $('poll-close'),
   pollForm: $('poll-form'),

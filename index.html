@@ -23,52 +23,52 @@
   <!-- Не отправляем Referer наружу: в адресе может быть ?invite_code= и другие параметры -->
   <meta name="referrer" content="no-referrer" />
 
-  <link rel="stylesheet" href="styles.css?v=26.12.10.04" />
+  <link rel="stylesheet" href="styles.css?v=26.12.11.01" />
 
   <!-- Модули грузим параллельно, а не водопадом «app.js → сервисы → SDK».
        Без этого браузер узнаёт о зависимостях только после разбора app.js. -->
-  <link rel="modulepreload" href="app.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="services/auth.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="services/chat.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="services/sessions.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="services/invites.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="emoji.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="color-picker.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="firebase-config.js?v=26.12.10.04" />
+  <link rel="modulepreload" href="app.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="services/auth.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="services/chat.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="services/sessions.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="services/invites.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="emoji.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="color-picker.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="firebase-config.js?v=26.12.11.01" />
   <!-- Экраны интерфейса: раньше жили в app.js, теперь отдельные модули -->
-  <link rel="modulepreload" href="ui/dom.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/state.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/utils.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/access.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/admin-target.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/admin-usernames.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/auth-screen.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/avatar-editor.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/chat-list.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/chat-list-menu.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/chat-menu.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/chat-settings.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/chat-view.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/composer.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/extras.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/hotkeys.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/message-menu.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/messages.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/markdown.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="vendor/markdown-it-15.0.3.esm.min.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="vendor/dompurify-3.5.0.es.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/new-chat.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/notifications.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/prefs.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/profile-modal.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/profile-view.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/router.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/search.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/status-admin.js?v=26.12.10.04" />
-  <link rel="modulepreload" href="ui/subscriptions.js?v=26.12.10.04" />
+  <link rel="modulepreload" href="ui/dom.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/state.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/utils.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/access.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/admin-target.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/admin-usernames.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/auth-screen.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/avatar-editor.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/chat-list.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/chat-list-menu.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/chat-menu.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/chat-settings.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/chat-view.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/composer.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/extras.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/hotkeys.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/message-menu.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/messages.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/markdown.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="vendor/markdown-it-15.0.3.esm.min.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="vendor/dompurify-3.5.0.es.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/new-chat.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/notifications.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/prefs.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/profile-modal.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/profile-view.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/router.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/search.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/status-admin.js?v=26.12.11.01" />
+  <link rel="modulepreload" href="ui/subscriptions.js?v=26.12.11.01" />
   <!-- Снег: включается флагами .snow / .nosnow в корне сайта (см. snow.js) -->
-  <link rel="modulepreload" href="snow.js?v=26.12.10.04" />
+  <link rel="modulepreload" href="snow.js?v=26.12.11.01" />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js" crossorigin />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js" crossorigin />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js" crossorigin />
@@ -584,30 +584,23 @@
         <div id="composer-counter" class="composer-counter hidden" aria-live="polite"></div>
         <p id="composer-send-hint" class="composer-send-hint hidden" role="status"></p>
         <form id="message-form" class="composer">
-          <button id="attach-btn" class="composer-icon-btn" type="button" title="Прикрепить файл" aria-label="Прикрепить файл">
-            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
-                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-            </svg>
-          </button>
-          <input id="attach-input" type="file" multiple hidden />
-          <button id="poll-btn" class="composer-icon-btn" type="button" title="Создать опрос" aria-label="Создать опрос">
-            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
-                 stroke-width="2" stroke-linecap="round">
-              <line x1="6" y1="20" x2="6" y2="12" />
-              <line x1="12" y1="20" x2="12" y2="4" />
-              <line x1="18" y1="20" x2="18" y2="9" />
-            </svg>
-          </button>
-          <textarea id="message-input" rows="1" placeholder="Сообщение... (Markdown)" title="Markdown: **жирный**, *курсив*, `код`, [ссылка](URL). Изображение: ![описание](https://адрес-картинки)" autocomplete="off"></textarea>
+          <!-- Поле ввода как в Telegram: пикер эмодзи слева, скрепка справа -->
           <button id="emoji-btn" class="composer-icon-btn" type="button" title="Эмодзи" aria-label="Эмодзи"
                   aria-expanded="false" aria-haspopup="dialog">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor"
                  stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="9" />
               <path d="M8.2 14.1a4.6 4.6 0 0 0 7.6 0" />
               <line x1="9" y1="9.2" x2="9.01" y2="9.2" />
               <line x1="15" y1="9.2" x2="15.01" y2="9.2" />
+            </svg>
+          </button>
+          <textarea id="message-input" rows="1" placeholder="Сообщение... (Markdown)" title="Markdown: **жирный**, *курсив*, `код`, [ссылка](URL). Изображение: ![описание](https://адрес-картинки)" autocomplete="off"></textarea>
+          <button id="attach-btn" class="composer-icon-btn" type="button" title="Прикрепить" aria-label="Прикрепить"
+                  aria-expanded="false" aria-haspopup="menu">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
             </svg>
           </button>
           <button id="send-btn" class="send-btn" type="submit" title="Отправить" aria-label="Отправить">
@@ -616,7 +609,41 @@
               <path fill="currentColor" fill-opacity=".55" d="M22 2 10.5 12.8 13 22z" />
             </svg>
           </button>
+          <input id="attach-input" type="file" multiple hidden />
         </form>
+
+        <!-- Меню скрепки (как в Telegram): опрос или файл -->
+        <div id="composer-attach-overlay" class="composer-attach-overlay hidden"></div>
+        <div id="composer-attach-menu" class="composer-attach-menu hidden" role="menu"
+             aria-label="Прикрепить к сообщению">
+          <button id="attach-menu-poll" class="attach-menu-item" type="button" role="menuitem">
+            <span class="attach-menu-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                   stroke-width="2" stroke-linecap="round">
+                <line x1="6" y1="20" x2="6" y2="12" />
+                <line x1="12" y1="20" x2="12" y2="4" />
+                <line x1="18" y1="20" x2="18" y2="9" />
+              </svg>
+            </span>
+            <span class="attach-menu-body">
+              <span class="attach-menu-title">Опрос</span>
+              <span class="attach-menu-hint">Вопрос и варианты ответа</span>
+            </span>
+          </button>
+          <button id="attach-menu-file" class="attach-menu-item" type="button" role="menuitem">
+            <span class="attach-menu-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
+                <polyline points="13 2 13 9 20 9" />
+              </svg>
+            </span>
+            <span class="attach-menu-body">
+              <span class="attach-menu-title">Файл</span>
+              <span class="attach-menu-hint">Фото, видео, аудио или документ</span>
+            </span>
+          </button>
+        </div>
         <div id="drop-overlay" class="drop-overlay hidden" aria-hidden="true">
           <div class="drop-overlay-box"><span id="drop-overlay-text">Отпустите файлы, чтобы прикрепить их к сообщению</span></div>
         </div>
@@ -2113,13 +2140,13 @@
 
   <!-- Twemoji: локальный скрипт, картинки — с форка. Обычный defer,
        чтобы window.twemoji был готов к первому рендеру. -->
-  <script src="vendor/twemoji.min.js?v=26.12.10.04" defer></script>
+  <script src="vendor/twemoji.min.js?v=26.12.11.01" defer></script>
 
   <!-- Зимний снег: отдельный модуль, работает на всех страницах.
        Включается файлом `.snow` в корне сайта, выключается `.nosnow`. -->
-  <script type="module" src="snow.js?v=26.12.10.04"></script>
+  <script type="module" src="snow.js?v=26.12.11.01"></script>
 
   <!-- Точка входа приложения -->
-  <script type="module" src="app.js?v=26.12.10.04"></script>
+  <script type="module" src="app.js?v=26.12.11.01"></script>
 </body>
 </html>
