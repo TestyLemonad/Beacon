@@ -1,10 +1,10 @@
-import * as Chat from '../services/chat.js?v=26.12.10.04';
-import * as Emoji from '../emoji.js?v=26.12.10.04';
-import { dom } from './dom.js?v=26.12.10.04';
-import { buildMessageText, flashMessage, scrollMessagesToBottom } from './messages.js?v=26.12.10.04';
-import { adminRightsOn, applyProfileAvatar, applyUserStatus, createIcon, getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.10.04';
-import { state } from './state.js?v=26.12.10.04';
-import { bindBackdropClose, createEl, formatListTime, plural, pluralViews, toast } from './utils.js?v=26.12.10.04';
+import * as Chat from '../services/chat.js?v=26.12.11.01';
+import * as Emoji from '../emoji.js?v=26.12.11.01';
+import { dom } from './dom.js?v=26.12.11.01';
+import { buildMessageText, flashMessage, scrollMessagesToBottom } from './messages.js?v=26.12.11.01';
+import { adminRightsOn, applyProfileAvatar, applyUserStatus, createIcon, getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.11.01';
+import { state } from './state.js?v=26.12.11.01';
+import { bindBackdropClose, createEl, formatListTime, plural, pluralViews, toast } from './utils.js?v=26.12.11.01';
 
 /**
  * Опросы, комментарии к постам и статистика канала
@@ -41,7 +41,8 @@ function addPollOptionRow(value = '') {
   dom.pollOptions.append(row);
 }
 
-function openPollModal() {
+/** Открыть окно опроса. Вызывается из меню скрепки в композере. */
+export function openPollModal() {
   if (!state.activeChatId || !state.user) return;
   dom.pollForm.reset();
   dom.pollOptions.innerHTML = '';
@@ -350,7 +351,8 @@ export function initExtras() {
   applyExtrasLimits();
 
   // --- Опросы ---
-  dom.pollBtn.addEventListener('click', openPollModal);
+  // Кнопки в композере больше нет: «Опрос» открывается из меню скрепки
+  // (composer.js), здесь только само окно и его форма.
   dom.pollClose.addEventListener('click', closePollModal);
   dom.pollCancel.addEventListener('click', closePollModal);
   bindBackdropClose(dom.pollOverlay, closePollModal);

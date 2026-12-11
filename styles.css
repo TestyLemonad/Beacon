@@ -1197,11 +1197,12 @@ textarea:-webkit-autofill {
   font-size: 13px;
 }
 
-/* Поле ввода */
+/* Поле ввода — как в Telegram: эмодзи слева, скрепка справа, поле по центру.
+   Группа растёт вместе с полем, кнопки прижаты к нижнему краю. */
 .composer {
   display: flex;
   align-items: flex-end;
-  gap: 10px;
+  gap: 4px;
   padding: 12px 16px;
   background: var(--bg-elevated);
   border-top: 1px solid var(--border);
@@ -1234,6 +1235,11 @@ textarea:-webkit-autofill {
 .composer input:disabled,
 .composer textarea:disabled {
   opacity: 0.45;
+}
+/* Кнопки композера прижаты к низу и не растягиваются на несколько строк. */
+.composer > .composer-icon-btn,
+.composer > .send-btn {
+  align-self: flex-end;
 }
 
 /* Счётчик длины сообщения: появляется у лимита /app_config.maxMessageLength */
@@ -3120,7 +3126,11 @@ textarea:focus-visible {
   }
   .composer {
     padding: 10px 10px;
-    gap: 8px;
+    gap: 2px;
+  }
+  .composer-icon-btn {
+    width: 38px;
+    height: 38px;
   }
   .msg-menu {
     min-width: 240px;
@@ -3298,10 +3308,11 @@ textarea:focus-visible {
     padding: 4px 16px;
   }
   .composer {
-    gap: 14px;
+    gap: 6px;
     padding: 14px 24px;
   }
-  .composer input {
+  .composer input,
+  .composer textarea {
     padding: 14px 24px;
     font-size: 17px;
   }
@@ -3312,6 +3323,14 @@ textarea:focus-visible {
   .send-btn svg {
     width: 22px;
     height: 22px;
+  }
+  .composer-icon-btn {
+    width: 54px;
+    height: 54px;
+  }
+  .composer-icon-btn svg {
+    width: 24px;
+    height: 24px;
   }
   .composer-context {
     padding: 10px 24px;
@@ -5901,4 +5920,127 @@ body.composer-uploading .composer {
 .composer-icon-btn.has-attachments:hover:not(:disabled) {
   background: rgba(255, 184, 77, 0.22);
   color: var(--accent-strong, #ffa726);
+}
+
+/* ============================================================
+   Меню скрепки в композере (как в Telegram)
+   Скрепка сама по себе больше ничего не делает: открывает
+   небольшую модалку с выбором «Опрос» или «Файл», чтобы
+   не загромождать поле ввода. На ПК — поповер у кнопки,
+   на мобильных — панель снизу.
+   ============================================================ */
+.composer-attach-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 62;
+  background: transparent;
+}
+.composer-icon-btn.is-open {
+  color: var(--accent, #ffb84d);
+  background: rgba(255, 184, 77, 0.14);
+}
+.composer-icon-btn.is-open:hover:not(:disabled) {
+  background: rgba(255, 184, 77, 0.22);
+  color: var(--accent-strong, #ffa726);
+}
+
+.composer-attach-menu {
+  position: fixed;
+  z-index: 63;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: min(304px, calc(100vw - 16px));
+  padding: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  animation: attach-menu-in 0.14s ease;
+}
+@keyframes attach-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.attach-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  text-align: left;
+  transition: background 0.12s ease;
+}
+.attach-menu-item:hover,
+.attach-menu-item:focus-visible {
+  background: var(--bg-hover);
+}
+.attach-menu-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: rgba(255, 184, 77, 0.14);
+  color: var(--accent-text);
+}
+html[data-theme='light'] .attach-menu-icon {
+  background: rgba(255, 184, 77, 0.22);
+}
+.attach-menu-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.attach-menu-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.attach-menu-hint {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+
+/* Мобильные: меню скрепки — панель снизу с затемнением, как в Telegram */
+.composer-attach-overlay--sheet {
+  background: rgba(0, 0, 0, 0.45);
+  touch-action: none;
+}
+.composer-attach-menu--sheet {
+  left: 0 !important;
+  right: 0;
+  top: auto !important;
+  bottom: 0;
+  width: 100%;
+  max-width: none;
+  padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 18px 18px 0 0;
+  animation: attach-sheet-in 0.22s ease;
+}
+.composer-attach-menu--sheet .attach-menu-item {
+  padding: 12px 10px;
+}
+@keyframes attach-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
 }
