@@ -1,14 +1,14 @@
-import * as Chat from '../services/chat.js?v=26.12.11.01';
-import * as Media from '../services/media.js?v=26.12.11.01';
-import * as Emoji from '../emoji.js?v=26.12.11.01';
-import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.11.01';
-import { dom } from './dom.js?v=26.12.11.01';
-import { openPollModal } from './extras.js?v=26.12.11.01';
-import { toggleReaction } from './message-menu.js?v=26.12.11.01';
-import { scrollMessagesToBottom } from './messages.js?v=26.12.11.01';
-import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.12.11.01';
-import { state } from './state.js?v=26.12.11.01';
-import { isTouchDevice, toast } from './utils.js?v=26.12.11.01';
+import * as Chat from '../services/chat.js?v=26.12.11.02';
+import * as Media from '../services/media.js?v=26.12.11.02';
+import * as Emoji from '../emoji.js?v=26.12.11.02';
+import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.11.02';
+import { dom } from './dom.js?v=26.12.11.02';
+import { openPollModal } from './extras.js?v=26.12.11.02';
+import { toggleReaction } from './message-menu.js?v=26.12.11.02';
+import { scrollMessagesToBottom } from './messages.js?v=26.12.11.02';
+import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.12.11.02';
+import { state } from './state.js?v=26.12.11.02';
+import { isTouchDevice, toast } from './utils.js?v=26.12.11.02';
 
 /**
  * Поле ввода, черновики, отправка, ответ и редактирование
@@ -532,6 +532,8 @@ export function setComposerMode(mode) {
 
 /** Сбросить режим ответа/правки (например, при смене чата). */
 export function cancelComposerMode() {
+  // Меню скрепки относится к прошлому чату — на новом оно не должно висеть.
+  closeAttachMenu();
   state.composerMode = null;
   dom.composerContext.classList.add('hidden');
   dom.messageInput.value = '';
@@ -830,6 +832,25 @@ function hideDropOverlay() {
  * ============================================================ */
 
 let attachMenuOpen = false;
+let attachMenuTriggerAt = 0; // когда меню открыли — защита от «фантомного» клика
+
+/** Открытие меню нажатием: клик, случившийся сразу после, — часть того же жеста. */
+const ATTACH_MENU_GUARD_MS = 350;
+
+/**
+ * Закрывать ли меню после клика по фону.
+ *
+ * После тапа кнопка получает фокус, а фокус на iOS/Android может прокрутить
+ * страницу и дать «осевший» клик по фону — он прилетал сразу за открытием
+ * и меню пропадало. Поэтому клики в первые мгновения после открытия
+ * игнорируем: закрыть меню может только явное нажатие по фону позже.
+ */
+function shouldIgnoreBackdropClick(event) {
+  if (performance.now() - attachMenuTriggerAt < ATTACH_MENU_GUARD_MS) return true;
+  const { clientX, clientY } = event;
+  // Клик без координат — программный (element.click()), это не пользователь.
+  return clientX === 0 && clientY === 0 && event.detail > 0;
+}
 
 function isAttachSheet() {
   return window.matchMedia?.('(max-width: 768px)').matches ?? window.innerWidth <= 768;
@@ -846,6 +867,7 @@ function positionAttachMenu() {
 
   const rect = trigger.getBoundingClientRect();
   const margin = 8;
+  // Свежие размеры: меню могло ещё не отрисоваться в момент открытия.
   const width = root.offsetWidth || 304;
   const height = root.offsetHeight || 132;
 
@@ -859,6 +881,22 @@ function positionAttachMenu() {
 
   root.style.left = `${Math.round(left)}px`;
   root.style.top = `${Math.round(top)}px`;
+}
+
+/** Переключить меню между поповером и нижней панелью после смены раскладки. */
+function applyAttachSheetMode() {
+  const root = dom.composerAttachMenu;
+  if (!root || !attachMenuOpen) return;
+  const sheet = isAttachSheet();
+  root.classList.toggle('composer-attach-menu--sheet', sheet);
+  dom.composerAttachOverlay?.classList.toggle('composer-attach-overlay--sheet', sheet);
+  if (sheet) {
+    // У панели снизу позиция из CSS: ручные координаты не нужны.
+    root.style.left = '';
+    root.style.top = '';
+  } else {
+    positionAttachMenu();
+  }
 }
 
 export function closeAttachMenu({ focus = false } = {}) {
@@ -875,12 +913,28 @@ export function closeAttachMenu({ focus = false } = {}) {
   }
 }
 
+/**
+ * Высота композера для нижней панели меню.
+ *
+ * Панель стоит на `bottom: var(--composer-height)`, то есть ровно над полем
+ * ввода: иначе она накрывает его собой и тап по скрепке и полю не проходит.
+ * Меряем сам композер вместе с плашками (ответ/вложения) — они тоже часть низа.
+ */
+function syncComposerHeightVar() {
+  const form = dom.messageForm;
+  if (!form) return;
+  const height = Math.round(form.getBoundingClientRect().height);
+  document.documentElement.style.setProperty('--composer-height', `${Math.max(0, height)}px`);
+}
+
 /** Открыть меню скрепки. */
 export function openAttachMenu() {
   if (!dom.composerAttachMenu || !dom.attachBtn) return;
   if (!state.activeChatId || !state.user || isUploadingAttachment) return;
 
+  attachMenuTriggerAt = performance.now();
   const sheet = isAttachSheet();
+  syncComposerHeightVar();
   attachMenuOpen = true;
   dom.composerAttachOverlay?.classList.remove('hidden');
   dom.composerAttachOverlay?.classList.toggle('composer-attach-overlay--sheet', sheet);
@@ -895,7 +949,9 @@ export function openAttachMenu() {
     positionAttachMenu();
     // Как в Telegram: в меню сразу активен первый пункт, Enter выбирает его.
     requestAnimationFrame(() => {
-      if (attachMenuOpen) dom.attachMenuPoll?.focus({ preventScroll: true });
+      if (!attachMenuOpen) return;
+      positionAttachMenu();
+      dom.attachMenuPoll?.focus({ preventScroll: true });
     });
   }
 }
@@ -1015,7 +1071,12 @@ export function initComposer() {
     openPollModal();
   });
   dom.attachMenuFile?.addEventListener('click', pickAttachmentFiles);
-  dom.composerAttachOverlay?.addEventListener('click', () => closeAttachMenu());
+  // Фон меню: закрываем только явным нажатием пользователя, не «фантомным»
+  // кликом сразу после открытия (см. shouldIgnoreBackdropClick).
+  dom.composerAttachOverlay?.addEventListener('click', (event) => {
+    if (shouldIgnoreBackdropClick(event)) return;
+    closeAttachMenu();
+  });
   if (dom.attachInput) {
     dom.attachInput.addEventListener('change', () => {
       const files = dom.attachInput.files;
@@ -1024,13 +1085,25 @@ export function initComposer() {
       dom.attachInput.value = '';
     });
   }
-  // Меню привязано к кнопке: при ресайзе переезжает вместе с ней, а при
-  // переходе в мобильную раскладку закрывается (там меню — панель снизу).
-  window.addEventListener('resize', () => {
+  // Меню привязано к композеру, который меняет высоту вместе с полем ввода
+  // (перенос строки, адресная строка, системная клавиатура). Поэтому на ресайз
+  // и появление клавиатуры меню НЕ закрываем, а только пересчитываем позицию
+  // или переключаем раскладку «поповер ↔ панель снизу». Закрывают его лишь
+  // явные действия: пункт меню, фон, Esc, Tab или повторное нажатие скрепки.
+  const reflowAttachMenu = () => {
     if (!attachMenuOpen) return;
-    if (isAttachSheet()) closeAttachMenu();
-    else positionAttachMenu();
-  });
+    const sheet = isAttachSheet();
+    const isSheet = dom.composerAttachMenu.classList.contains('composer-attach-menu--sheet');
+    if (sheet) syncComposerHeightVar();
+    if (sheet !== isSheet) applyAttachSheetMode();
+    else if (!sheet) positionAttachMenu();
+  };
+  window.addEventListener('resize', reflowAttachMenu);
+  window.visualViewport?.addEventListener('resize', reflowAttachMenu);
+  // Вернулись в поле ввода — клавиатура выедет под панелью, меню закрываем.
+  // Как в Telegram: меню живёт только пока пользователь им пользуется.
+  // pointerdown, а не focusin: тап по уже сфокусированному полю фокуса не меняет.
+  dom.messageInput.addEventListener('pointerdown', () => closeAttachMenu());
 
   if (dom.composerAttachmentsClear) {
     dom.composerAttachmentsClear.addEventListener('click', () => {

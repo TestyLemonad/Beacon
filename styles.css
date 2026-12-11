@@ -6023,7 +6023,10 @@ html[data-theme='light'] .attach-menu-icon {
   left: 0 !important;
   right: 0;
   top: auto !important;
-  bottom: 0;
+  /* Панель встаёт над композером, а не поверх него: иначе меню накрывает
+     поле ввода и скрепку, и тап по ним не работает. Отступ = высота
+     композера; значение пишет composer.js (--composer-height). */
+  bottom: var(--composer-height, 0px);
   width: 100%;
   max-width: none;
   padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
@@ -6032,6 +6035,10 @@ html[data-theme='light'] .attach-menu-icon {
   border-bottom: 0;
   border-radius: 18px 18px 0 0;
   animation: attach-sheet-in 0.22s ease;
+}
+/* Затемнение не перекрывает композер: поле ввода остаётся доступным. */
+.composer-attach-overlay--sheet {
+  bottom: var(--composer-height, 0px);
 }
 .composer-attach-menu--sheet .attach-menu-item {
   padding: 12px 10px;
