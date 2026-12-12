@@ -6051,3 +6051,38 @@ html[data-theme='light'] .attach-menu-icon {
     transform: translateY(0);
   }
 }
+
+/* TURN-серверы в администрировании */
+.turn-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  border: 0;
+}
+.turn-servers {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.turn-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  min-width: 0;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.turn-card-header, .turn-card-order {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.turn-card-header { justify-content: space-between; }
+.turn-card-title { font-size: 14px; }
+.turn-card textarea { resize: vertical; min-height: 76px; line-height: 1.5; }
+.turn-card-order .btn { min-width: 40px; padding: 7px 10px; }

@@ -37,7 +37,7 @@ import {
   onDisconnect,
   serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { db } from '../firebase-config.js?v=26.12.12.01';
+import { db } from '../firebase-config.js?v=26.12.12.02';
 
 /** Типы звонка. */
 export const CALL_TYPE_AUDIO = 'audio';
@@ -70,21 +70,27 @@ const STUN_SERVERS = [
 /** Список TURN доступен авторизованным пользователям; секретным он не является. */
 export async function getTurnServers() {
   const snapshot = await get(ref(db, 'turn_servers'));
-  return Object.values(snapshot.val() || {});
+  // Ключи server_10 и server_2 иначе сортируются лексикографически.
+  return Object.entries(snapshot.val() || {})
+    .sort(([a], [b]) => Number(a.slice(7)) - Number(b.slice(7)))
+    .map(([, server]) => ({ ...server, urls: typeof server.urls === 'string' ? [server.urls] : server.urls }));
 }
 
 /** Проверка общего формата для редактора и конфигурации WebRTC. */
 export function validateTurnServers(servers) {
-  if (!Array.isArray(servers) || servers.length > 20) throw new Error('Укажите не более 20 серверов в виде массива.');
-  return servers.map((server) => {
+  if (!Array.isArray(servers) || servers.length > 20) throw new Error('Можно добавить не более 20 TURN-серверов.');
+  return servers.map((server, index) => {
+    const urls = server?.urls;
     if (!server || typeof server !== 'object' || Array.isArray(server) ||
         Object.keys(server).some((key) => !['urls', 'username', 'credential'].includes(key)) ||
-        typeof server.urls !== 'string' || !/^turns?:[^\s]+$/.test(server.urls) || server.urls.length > 512 ||
+        !Array.isArray(urls) || urls.length < 1 || urls.length > 20 ||
+        urls.some((url) => typeof url !== 'string' || url.length > 512 ||
+          !/^turns?:(?:\[[0-9a-fA-F:.]+\]|[^:\s/?#]+)(?::[0-9]{1,5})?(?:\?transport=(?:udp|tcp))?$/.test(url)) ||
         typeof server.username !== 'string' || !server.username.trim() || server.username.length > 256 ||
         typeof server.credential !== 'string' || !server.credential.trim() || server.credential.length > 256) {
-      throw new Error('Для каждого сервера укажите TURN URL, username и credential.');
+      throw new Error(`Сервер ${index + 1}: укажите хотя бы один корректный TURN URL, логин и пароль (не более 20 адресов).`);
     }
-    return { urls: server.urls.trim(), username: server.username, credential: server.credential };
+    return { urls: [...urls], username: server.username, credential: server.credential };
   });
 }
 

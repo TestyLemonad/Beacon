@@ -1,6 +1,6 @@
 {
   "turn_servers": {
-    "server_0": { "urls": "turn:example.com:3478", "username": "example", "credential": "example" }
+    "server_0": { "urls": ["turn:example.com:3478?transport=udp", "turn:example.com:3478?transport=tcp"], "username": "example", "credential": "example" }
   },
 
   "app_config": {
