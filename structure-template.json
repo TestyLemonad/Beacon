@@ -1,4 +1,8 @@
 {
+  "turn_servers": {
+    "server_0": { "urls": "turn:example.com:3478", "username": "example", "credential": "example" }
+  },
+
   "app_config": {
     "maxMessageLength": 4000,
     "maxCommentLength": 1500,

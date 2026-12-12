@@ -3,6 +3,17 @@
     ".read": false,
     ".validate": "auth == null || (!root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true)",
     ".write": false,
+    "turn_servers": {
+      ".read": "auth != null",
+      ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && root.child('root_admins').child(auth.uid).val() === true",
+      "$server": {
+        ".validate": "$server.matches(/^server_([0-9]|1[0-9])$/) && newData.hasChildren(['urls', 'username', 'credential'])",
+        "urls": { ".validate": "newData.isString() && newData.val().length <= 512 && newData.val().matches(/^turns?:[^\\s]+$/)" },
+        "username": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 256" },
+        "credential": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 256" },
+        "$other": { ".validate": false }
+      }
+    },
     "app_config": {
       ".read": "auth != null",
       ".write": "auth != null && !root.child('banned_users').child(auth.uid).exists() && !root.child('deleted_users').child(auth.uid).exists() && root.child('users').child(auth.uid).child('deleted').val() !== true && root.child('root_admins').child(auth.uid).val() === true",
