@@ -1,6 +1,6 @@
-import { notifyMessage } from './push.js?v=26.12.11.02';
-import * as Media from './media.js?v=26.12.11.02';
-import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.11.02';
+import { notifyMessage } from './push.js?v=26.12.12.01';
+import * as Media from './media.js?v=26.12.12.01';
+import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.12.01';
 /**
  * Beacon — сервис чатов, профилей и сообщений.
  *
@@ -78,7 +78,7 @@ import {
   runTransaction,
   increment,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { auth, db } from '../firebase-config.js?v=26.12.11.02';
+import { auth, db } from '../firebase-config.js?v=26.12.12.01';
 
 /** Устаревший лимит страниц; оставлен для совместимости внешних вызовов. */
 export const MESSAGES_PAGE_SIZE = 50;

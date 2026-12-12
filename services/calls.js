@@ -37,7 +37,7 @@ import {
   onDisconnect,
   serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { db } from '../firebase-config.js?v=26.12.11.02';
+import { db } from '../firebase-config.js?v=26.12.12.01';
 
 /** Типы звонка. */
 export const CALL_TYPE_AUDIO = 'audio';
@@ -67,39 +67,47 @@ const STUN_SERVERS = [
   { urls: ['stun:relay1.expressturn.com:3478'] },
 ];
 
-/**
- * TURN-релей — единственный способ соединить звонок между разными сетями,
- * когда обе стороны за «серым» IP (мобильный интернет, CGNAT, гостевой
- * или корпоративный Wi-Fi): напрямую до такой сети не достучаться,
- * и весь трафик идёт через релей.
- *
- * Как включить (карта не нужна):
- *   1. Зарегистрироваться на expressturn.com — бесплатный тариф,
- *      только email.
- *   2. В личном кабинете скопировать username и credential (пароль).
- *   3. Вписать их в поля ниже и выложить файлы на сайт.
- *
- * Пока строки пустые, TURN не используется и звонки идут напрямую —
- * внутри одной сети это работает, между разными сетями часто нет.
- * Вместо ExpressTURN подойдёт любой TURN-сервис: достаточно заменить
- * urls и данные доступа.
- */
-const TURN_SERVER = {
-  urls: [
-    'turn:relay1.expressturn.com:3478?transport=udp',
-    'turn:relay1.expressturn.com:3478?transport=tcp',
-  ],
-  username: '',
-  credential: '',
-};
+/** Список TURN доступен авторизованным пользователям; секретным он не является. */
+export async function getTurnServers() {
+  const snapshot = await get(ref(db, 'turn_servers'));
+  return Object.values(snapshot.val() || {});
+}
 
-/**
- * Единая точка правды: этот список уходит в RTCPeerConnection.
- * TURN подключается сам, как только в нём появятся логин и пароль.
- */
-export const ICE_SERVERS = TURN_SERVER.username && TURN_SERVER.credential
-  ? [...STUN_SERVERS, TURN_SERVER]
-  : STUN_SERVERS;
+/** Проверка общего формата для редактора и конфигурации WebRTC. */
+export function validateTurnServers(servers) {
+  if (!Array.isArray(servers) || servers.length > 20) throw new Error('Укажите не более 20 серверов в виде массива.');
+  return servers.map((server) => {
+    if (!server || typeof server !== 'object' || Array.isArray(server) ||
+        Object.keys(server).some((key) => !['urls', 'username', 'credential'].includes(key)) ||
+        typeof server.urls !== 'string' || !/^turns?:[^\s]+$/.test(server.urls) || server.urls.length > 512 ||
+        typeof server.username !== 'string' || !server.username.trim() || server.username.length > 256 ||
+        typeof server.credential !== 'string' || !server.credential.trim() || server.credential.length > 256) {
+      throw new Error('Для каждого сервера укажите TURN URL, username и credential.');
+    }
+    return { urls: server.urls.trim(), username: server.username, credential: server.credential };
+  });
+}
+
+export async function saveTurnServers(servers) {
+  const valid = validateTurnServers(servers);
+  const entries = Object.fromEntries(valid.map((server, index) => [`server_${index}`, server]));
+  await set(ref(db, 'turn_servers'), entries);
+}
+
+/** Все реле передаются браузеру: ICE выбирает работающий кандидат. */
+export async function loadIceServers() {
+  try {
+    const servers = await getTurnServers();
+    // Повреждённая запись не должна мешать использовать остальные серверы.
+    const valid = servers.flatMap((server) => {
+      try { return validateTurnServers([server]); } catch { return []; }
+    });
+    return [...STUN_SERVERS, ...valid];
+  } catch (error) {
+    console.warn('Не удалось загрузить TURN-серверы:', error);
+    return [...STUN_SERVERS];
+  }
+}
 
 /** Привести тип звонка к допустимому значению. */
 function normalizeType(type) {

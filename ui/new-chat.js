@@ -1,8 +1,8 @@
-import * as Chat from '../services/chat.js?v=26.12.11.02';
-import { selectChat } from './chat-view.js?v=26.12.11.02';
-import { dom } from './dom.js?v=26.12.11.02';
-import { state } from './state.js?v=26.12.11.02';
-import { bindBackdropClose, toast } from './utils.js?v=26.12.11.02';
+import * as Chat from '../services/chat.js?v=26.12.12.01';
+import { selectChat } from './chat-view.js?v=26.12.12.01';
+import { dom } from './dom.js?v=26.12.12.01';
+import { state } from './state.js?v=26.12.12.01';
+import { bindBackdropClose, toast } from './utils.js?v=26.12.12.01';
 
 /**
  * Модальное окно «Новый чат»

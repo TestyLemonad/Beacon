@@ -5,12 +5,12 @@
  * services/calls.js и Realtime Database. Здесь только UI и медиапотоки:
  * окно входящего вызова, окно разговора, звуковые сигналы и управление.
  */
-import * as Calls from '../services/calls.js?v=26.12.11.02';
-import * as Chat from '../services/chat.js?v=26.12.11.02';
-import { dom } from './dom.js?v=26.12.11.02';
-import { applyProfileAvatar, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.12.11.02';
-import { state } from './state.js?v=26.12.11.02';
-import { toast } from './utils.js?v=26.12.11.02';
+import * as Calls from '../services/calls.js?v=26.12.12.01';
+import * as Chat from '../services/chat.js?v=26.12.12.01';
+import { dom } from './dom.js?v=26.12.12.01';
+import { applyProfileAvatar, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.12.12.01';
+import { state } from './state.js?v=26.12.12.01';
+import { toast } from './utils.js?v=26.12.12.01';
 
 /**
  * Состояние текущего звонка. Один звонок на вкладку: пока он активен,
@@ -50,7 +50,10 @@ const call = {
   connectTimeout: null,
   disconnectedTimer: null,
   iceRestartAttempts: 0,
+  restartInProgress: false,
+  iceServers: [],
   peerRestartWaited: false,
+  peerRestartTimer: null,
   appliedOfferSdp: '',
   candidateTypes: {},
   turnFailed: false,
@@ -393,6 +396,8 @@ function clearConnectTimers() {
   call.connectTimeout = null;
   if (call.disconnectedTimer) window.clearTimeout(call.disconnectedTimer);
   call.disconnectedTimer = null;
+  if (call.peerRestartTimer) window.clearTimeout(call.peerRestartTimer);
+  call.peerRestartTimer = null;
 }
 
 function clearCallSubscriptions() {
@@ -557,6 +562,8 @@ function resetCallObject() {
   call.earpieceSinkId = '';
   call.ending = false;
   call.iceRestartAttempts = 0;
+  call.restartInProgress = false;
+  call.iceServers = [];
   call.peerRestartWaited = false;
   call.appliedOfferSdp = '';
   call.candidateTypes = {};
@@ -589,7 +596,7 @@ function watchRemoteVideoTrack(track) {
 
 /** Есть ли в конфигурации TURN-релей: без него между разными сетями не соединиться. */
 function hasTurnServer() {
-  return Calls.ICE_SERVERS.some((server) => [].concat(server.urls).some((url) => String(url).startsWith('turn')));
+  return call.iceServers.some((server) => [].concat(server.urls).some((url) => String(url).startsWith('turn')));
 }
 
 /** Сводка собранных кандидатов: сразу видно, есть ли релейный путь. */
@@ -611,6 +618,8 @@ function connectionFailureText() {
  */
 function markConnected() {
   clearConnectTimers();
+  call.iceRestartAttempts = 0;
+  call.peerRestartWaited = false;
   stopRingback();
   setCallStatus('connected');
   startDuration();
@@ -662,9 +671,11 @@ function scheduleDisconnectCheck() {
 
 /** Соединение не встало или развалилось: одна попытка перезапуска, затем конец. */
 function handleConnectionFailed() {
-  if (!call.active || call.ending) return;
+  if (!call.active || call.ending || call.restartInProgress) return;
   if (call.role === 'caller' && call.iceRestartAttempts < 1) {
+    call.restartInProgress = true;
     restartIce().then((restarted) => {
+      call.restartInProgress = false;
       if (!restarted && call.active && !call.ending) {
         endCall(connectionFailureText(), Calls.CALL_STATUS.ENDED, true);
       }
@@ -673,14 +684,16 @@ function handleConnectionFailed() {
   }
   // Принимающий сам ICE не перезапускает: даём звонящему время заметить
   // обрыв и прислать новый offer, иначе разговор оборвётся у обоих сразу.
-  if (call.role === 'callee' && !call.peerRestartWaited) {
+  if (call.role === 'callee') {
+    if (call.peerRestartWaited) return;
     call.peerRestartWaited = true;
-    window.setTimeout(() => {
+    call.peerRestartTimer = window.setTimeout(() => {
+      call.peerRestartTimer = null;
       if (!call.active || call.ending) return;
       const ice = call.pc?.iceConnectionState;
       if (ice === 'connected' || ice === 'completed') return;
       endCall(connectionFailureText(), Calls.CALL_STATUS.ENDED, true);
-    }, CALL_DISCONNECT_GRACE * 1000);
+    }, (CALL_CONNECT_TIMEOUT + CALL_DISCONNECT_GRACE) * 1000);
     return;
   }
   endCall(connectionFailureText(), Calls.CALL_STATUS.ENDED, true);
@@ -694,7 +707,7 @@ function createPeerConnection() {
   call.turnFailed = false;
 
   const pc = new RTCPeerConnection({
-    iceServers: Calls.ICE_SERVERS,
+    iceServers: call.iceServers,
     // Один транспорт на всё: соединение устанавливается быстрее, меньше
     // шансов на «зависание» с лишними портами.
     bundlePolicy: 'max-bundle',
@@ -1084,6 +1097,8 @@ async function startCall(type) {
   attachLocalPreview(call.cameraOn ? stream : null);
 
   try {
+    call.iceServers = await Calls.loadIceServers();
+    if (!call.active || call.ending || call.callId !== callId) return;
     call.pc = createPeerConnection();
     attachLocalTracks(call.pc, stream);
 
@@ -1327,6 +1342,8 @@ async function acceptIncoming() {
   updateCallButtons();
 
   try {
+    call.iceServers = await Calls.loadIceServers();
+    if (!call.active || call.ending || call.callId !== info.callId) return;
     call.pc = createPeerConnection();
     await call.pc.setRemoteDescription({ type: 'offer', sdp: data.offer.sdp });
     attachLocalTracks(call.pc, stream);
