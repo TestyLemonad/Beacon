@@ -1,16 +1,16 @@
-import { closeTargetAdmin } from './admin-target.js?v=26.12.12.02';
-import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.12.02';
-import { closeChatCtxMenu } from './chat-list-menu.js?v=26.12.12.02';
-import { closeArchiveModal, closeDevPromoModal } from './chat-list.js?v=26.12.12.02';
-import { closeChatMenu } from './chat-menu.js?v=26.12.12.02';
-import { closeAttachMenu } from './composer.js?v=26.12.12.02';
-import { closeSettingsModal } from './chat-settings.js?v=26.12.12.02';
-import { dom } from './dom.js?v=26.12.12.02';
-import { closeCommentsModal, closePollModal, closeStatsModal } from './extras.js?v=26.12.12.02';
-import { closeDeleteChoice, closeForwardModal, closeMsgMenu, stopTextSelection } from './message-menu.js?v=26.12.12.02';
-import { closeModal } from './new-chat.js?v=26.12.12.02';
-import { closePrefsModal, closeSessionsModal, closeTopPrefsPage } from './prefs.js?v=26.12.12.02';
-import { closeProfileModal } from './profile-modal.js?v=26.12.12.02';
+import { closeTargetAdmin } from './admin-target.js?v=26.12.12.03';
+import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.12.03';
+import { closeChatCtxMenu } from './chat-list-menu.js?v=26.12.12.03';
+import { closeArchiveModal, closeDevPromoModal } from './chat-list.js?v=26.12.12.03';
+import { closeChatMenu } from './chat-menu.js?v=26.12.12.03';
+import { closeAttachMenu } from './composer.js?v=26.12.12.03';
+import { closeSettingsModal } from './chat-settings.js?v=26.12.12.03';
+import { dom } from './dom.js?v=26.12.12.03';
+import { closeCommentsModal, closePollModal, closeStatsModal } from './extras.js?v=26.12.12.03';
+import { closeDeleteChoice, closeForwardModal, closeMsgMenu, stopTextSelection } from './message-menu.js?v=26.12.12.03';
+import { closeModal } from './new-chat.js?v=26.12.12.03';
+import { closePrefsModal, closeSessionsModal, closeTopPrefsPage } from './prefs.js?v=26.12.12.03';
+import { closeProfileModal } from './profile-modal.js?v=26.12.12.03';
 
 /**
  * Глобальные горячие клавиши, Escape и запрет масштабирования
