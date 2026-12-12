@@ -1,23 +1,23 @@
-import * as Calls from '../services/calls.js?v=26.12.12.01';
-import * as Auth from '../services/auth.js?v=26.12.12.01';
-import * as Chat from '../services/chat.js?v=26.12.12.01';
-import * as ColorPicker from '../color-picker.js?v=26.12.12.01';
-import * as Sessions from '../services/sessions.js?v=26.12.12.01';
-import { closeTargetAdmin, refreshReservedNameCache, refreshUsernameAdminBlocks } from './admin-target.js?v=26.12.12.01';
-import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.12.01';
-import { logoutCurrentUser, passwordResetError } from './auth-screen.js?v=26.12.12.01';
-import { archivedChats } from './chat-list-menu.js?v=26.12.12.01';
-import { renderChatList } from './chat-list.js?v=26.12.12.01';
-import { renderMainPanel } from './chat-view.js?v=26.12.12.01';
-import { dom } from './dom.js?v=26.12.12.01';
-import { myNotificationSettings, notificationsSupported, renderNotificationSettings, requestNotificationPermission, saveNotificationSetting, sendTestNotification } from './notifications.js?v=26.12.12.01';
-import { openProfileModal } from './profile-modal.js?v=26.12.12.01';
-import { adminRightsOn, createIcon, getProfileName } from './profile-view.js?v=26.12.12.01';
-import { renderSearchResults } from './search.js?v=26.12.12.01';
-import { state } from './state.js?v=26.12.12.01';
-import { currentStatsAutoSettings, refreshStatsAuto } from './stats-auto.js?v=26.12.12.01';
-import { resetStatusForm } from './status-admin.js?v=26.12.12.01';
-import { bindBackdropClose, buildVersion, createEl, formatDayLabel, formatLastSeen, formatTime, toast } from './utils.js?v=26.12.12.01';
+import * as Calls from '../services/calls.js?v=26.12.12.02';
+import * as Auth from '../services/auth.js?v=26.12.12.02';
+import * as Chat from '../services/chat.js?v=26.12.12.02';
+import * as ColorPicker from '../color-picker.js?v=26.12.12.02';
+import * as Sessions from '../services/sessions.js?v=26.12.12.02';
+import { closeTargetAdmin, refreshReservedNameCache, refreshUsernameAdminBlocks } from './admin-target.js?v=26.12.12.02';
+import { closeAliasesModal, closeInvitesModal, closeReservedModal } from './admin-usernames.js?v=26.12.12.02';
+import { logoutCurrentUser, passwordResetError } from './auth-screen.js?v=26.12.12.02';
+import { archivedChats } from './chat-list-menu.js?v=26.12.12.02';
+import { renderChatList } from './chat-list.js?v=26.12.12.02';
+import { renderMainPanel } from './chat-view.js?v=26.12.12.02';
+import { dom } from './dom.js?v=26.12.12.02';
+import { myNotificationSettings, notificationsSupported, renderNotificationSettings, requestNotificationPermission, saveNotificationSetting, sendTestNotification } from './notifications.js?v=26.12.12.02';
+import { openProfileModal } from './profile-modal.js?v=26.12.12.02';
+import { adminRightsOn, createIcon, getProfileName } from './profile-view.js?v=26.12.12.02';
+import { renderSearchResults } from './search.js?v=26.12.12.02';
+import { state } from './state.js?v=26.12.12.02';
+import { currentStatsAutoSettings, refreshStatsAuto } from './stats-auto.js?v=26.12.12.02';
+import { resetStatusForm } from './status-admin.js?v=26.12.12.02';
+import { bindBackdropClose, buildVersion, createEl, formatDayLabel, formatLastSeen, formatTime, toast } from './utils.js?v=26.12.12.02';
 
 /**
  * Настройки пользователя, безопасность, сессии и удаление аккаунта
@@ -697,39 +697,154 @@ async function saveStatsAutoSettings(patch, { silent = false } = {}) {
   }
 }
 
-/** Навесить обработчики интерфейса этого модуля. */
-async function loadTurnEditor() {
-  const editor = document.getElementById('prefs-turn-servers');
-  const save = document.getElementById('prefs-turn-save');
-  save.disabled = true;
-  editor.value = '';
+/* Редактор TURN: значения живут в карточках, пока администратор не сохранит список. */
+let turnEditorLoaded = false;
+let turnEditorDirty = false;
+let turnEditorBusy = false;
+let turnFieldId = 0;
+
+function updateTurnEditor() {
+  const cards = [...document.querySelectorAll('#prefs-turn-servers .turn-card')];
+  cards.forEach((card, index) => {
+    card.querySelector('.turn-card-title').textContent = `Сервер ${index + 1}`;
+    const up = card.querySelector('.turn-up');
+    const down = card.querySelector('.turn-down');
+    up.disabled = index === 0;
+    down.disabled = index === cards.length - 1;
+    up.setAttribute('aria-label', `Переместить сервер ${index + 1} вверх`);
+    down.setAttribute('aria-label', `Переместить сервер ${index + 1} вниз`);
+  });
+  document.getElementById('prefs-turn-add').disabled = cards.length >= 20;
+  document.getElementById('prefs-turn-fields').disabled = turnEditorBusy || !turnEditorLoaded;
+  document.getElementById('prefs-turn-save').disabled = turnEditorBusy || !turnEditorLoaded;
+  document.getElementById('prefs-turn-reload').disabled = turnEditorBusy;
+  const status = document.getElementById('prefs-turn-status');
+  if (!turnEditorBusy && turnEditorLoaded) {
+    status.textContent = cards.length ? (turnEditorDirty ? 'Есть несохранённые изменения.' : '') : 'Серверы не добавлены.';
+  }
+}
+
+function createTurnCard(server = {}) {
+  const card = createEl('div', 'turn-card');
+  const header = createEl('div', 'turn-card-header');
+  const title = createEl('strong', 'turn-card-title');
+  const controls = createEl('div', 'turn-card-order');
+  const up = createEl('button', 'btn ghost turn-up', '↑');
+  const down = createEl('button', 'btn ghost turn-down', '↓');
+  [up, down].forEach((button) => { button.type = 'button'; });
+  controls.append(up, down);
+  header.append(title, controls);
+  card.append(header);
+
+  const addField = (labelText, className, value, multiline = false) => {
+    const field = createEl('div', 'field');
+    const label = document.createElement('label');
+    label.textContent = labelText;
+    const input = document.createElement(multiline ? 'textarea' : 'input');
+    input.className = `input ${className}`;
+    input.id = `turn-field-${++turnFieldId}`;
+    label.htmlFor = input.id;
+    if (multiline) {
+      input.rows = 3;
+      input.placeholder = 'turn:example.com:3478?transport=udp';
+      input.spellcheck = false;
+    } else {
+      input.type = 'text';
+      input.autocomplete = 'off';
+      input.spellcheck = false;
+      input.maxLength = 256;
+    }
+    input.value = value;
+    field.append(label, input);
+    card.append(field);
+  };
+  addField('URL-адреса (по одному на строку)', 'turn-urls', (server.urls || []).join('\n'), true);
+  addField('Логин', 'turn-username', server.username || '');
+  addField('Пароль', 'turn-credential', server.credential || '');
+  const remove = createEl('button', 'btn ghost full turn-remove', 'Удалить сервер');
+  remove.type = 'button';
+  card.append(remove);
+
+  card.addEventListener('input', () => { turnEditorDirty = true; updateTurnEditor(); });
+  up.addEventListener('click', () => {
+    if (card.previousElementSibling) card.parentElement.insertBefore(card, card.previousElementSibling);
+    turnEditorDirty = true;
+    updateTurnEditor();
+  });
+  down.addEventListener('click', () => {
+    if (card.nextElementSibling) card.parentElement.insertBefore(card.nextElementSibling, card);
+    turnEditorDirty = true;
+    updateTurnEditor();
+  });
+  remove.addEventListener('click', () => { card.remove(); turnEditorDirty = true; updateTurnEditor(); });
+  return card;
+}
+
+async function loadTurnEditor({ confirmDiscard = false } = {}) {
+  if (turnEditorBusy || !adminRightsOn()) return;
+  if (confirmDiscard && turnEditorDirty && !window.confirm('Загрузить список заново? Несохранённые изменения будут потеряны.')) return;
+  turnEditorBusy = true;
+  updateTurnEditor();
+  const status = document.getElementById('prefs-turn-status');
+  status.textContent = 'Загрузка серверов…';
   try {
     const servers = await Calls.getTurnServers();
-    editor.value = JSON.stringify(servers, null, 2);
-    save.disabled = false;
+    const cards = servers.map(createTurnCard);
+    document.getElementById('prefs-turn-servers').replaceChildren(...cards);
+    turnEditorLoaded = true;
+    turnEditorDirty = false;
   } catch (error) {
-    toast('Не удалось загрузить TURN-серверы. Проверьте правила базы.', 'error');
+    status.textContent = 'Не удалось загрузить TURN-серверы. Проверьте правила базы и попробуйте снова.';
+    toast(status.textContent, 'error');
+  } finally {
+    turnEditorBusy = false;
+    updateTurnEditor();
   }
 }
 
 async function saveTurnEditor() {
-  const save = document.getElementById('prefs-turn-save');
-  if (!adminRightsOn()) return;
-  save.disabled = true;
+  if (!adminRightsOn() || turnEditorBusy || !turnEditorLoaded) return;
+  const servers = [...document.querySelectorAll('#prefs-turn-servers .turn-card')].map((card) => ({
+    urls: card.querySelector('.turn-urls').value.split(/\r?\n/).map((url) => url.trim()).filter(Boolean),
+    username: card.querySelector('.turn-username').value,
+    credential: card.querySelector('.turn-credential').value,
+  }));
   try {
-    const servers = JSON.parse(document.getElementById('prefs-turn-servers').value);
+    Calls.validateTurnServers(servers);
+  } catch (error) {
+    document.getElementById('prefs-turn-status').textContent = error.message;
+    toast(error.message, 'error');
+    return;
+  }
+  turnEditorBusy = true;
+  updateTurnEditor();
+  document.getElementById('prefs-turn-status').textContent = 'Сохранение…';
+  try {
     await Calls.saveTurnServers(servers);
+    turnEditorDirty = false;
     toast('TURN-серверы сохранены');
   } catch (error) {
-    toast(error instanceof SyntaxError ? 'Некорректный JSON' : (error.message || 'Не удалось сохранить TURN-серверы'), 'error');
+    toast('Не удалось сохранить TURN-серверы. Проверьте права и правила базы.', 'error');
   } finally {
-    save.disabled = false;
+    turnEditorBusy = false;
+    updateTurnEditor();
   }
 }
 
+/** Навесить обработчики интерфейса этого модуля. */
 export function initPrefs() {
   document.getElementById('prefs-turn-save').addEventListener('click', saveTurnEditor);
-  document.getElementById('prefs-turn-reload').addEventListener('click', loadTurnEditor);
+  document.getElementById('prefs-turn-reload').addEventListener('click', () => loadTurnEditor({ confirmDiscard: true }));
+  document.getElementById('prefs-turn-add').addEventListener('click', () => {
+    if (!turnEditorLoaded || turnEditorBusy) return;
+    const list = document.getElementById('prefs-turn-servers');
+    if (list.children.length >= 20) return;
+    const card = createTurnCard();
+    list.append(card);
+    turnEditorDirty = true;
+    updateTurnEditor();
+    card.querySelector('.turn-urls').focus();
+  });
   // --- Настройки (клик по логотипу): тема, приватность визита, архив ---
   dom.settingsBtn.addEventListener('click', openPrefsModal);
   dom.prefsClose.addEventListener('click', closePrefsModal);
@@ -750,7 +865,7 @@ export function initPrefs() {
     if (!adminRightsOn()) return;
     resetStatusForm();
     openPrefsPage(dom.adminOverlay);
-    loadTurnEditor();
+    loadTurnEditor({ confirmDiscard: true });
   });
 
 

@@ -19,17 +19,28 @@ const context = vm.createContext({
 vm.runInContext(source + '\nglobalThis.api = {validateTurnServers, saveTurnServers, getTurnServers, loadIceServers};', context);
 const { validateTurnServers, saveTurnServers, getTurnServers, loadIceServers } = context.api;
 const servers = [
-  { urls: 'turn:a.example:3478?transport=udp', username: 'a', credential: 'one' },
-  { urls: 'turns:b.example:5349', username: 'b', credential: 'two' },
+  { urls: ['turn:a.example:3478?transport=udp', 'turn:a.example:3478?transport=tcp'], username: 'a', credential: 'one' },
+  { urls: ['turns:b.example:5349'], username: 'b', credential: 'two' },
 ];
 await saveTurnServers(servers);
 assert.equal((await getTurnServers()).length, 2);
 assert.equal((await loadIceServers()).length, 5);
+assert.deepEqual([...stored.server_0.urls], servers[0].urls);
+assert.equal((await loadIceServers())[3].urls.length, 2);
 stored.server_2 = { urls: 'https://invalid', username: 'x', credential: 'x' };
 assert.equal((await loadIceServers()).length, 5);
-assert.throws(() => validateTurnServers([{ ...servers[0], urls: 'http://invalid' }]));
+assert.throws(() => validateTurnServers([{ ...servers[0], urls: ['http://invalid'] }]));
+assert.throws(() => validateTurnServers([{ ...servers[0], urls: ['turn:'] }]));
+assert.throws(() => validateTurnServers([{ ...servers[0], urls: [] }]));
 assert.throws(() => validateTurnServers([{ ...servers[0], credential: '' }]));
 assert.throws(() => validateTurnServers(Array(21).fill(servers[0])));
+// Старые записи, порядок после 9 и миграция при сохранении.
+stored = { server_10: { ...servers[1], urls: 'turn:legacy.example:3478' }, server_2: servers[0] };
+const legacy = await getTurnServers();
+assert.equal(legacy[0].username, 'a');
+assert.deepEqual([...legacy[1].urls], ['turn:legacy.example:3478']);
+await saveTurnServers(legacy);
+assert.ok(Array.isArray(stored.server_1.urls));
 await saveTurnServers([]);
 assert.equal((await getTurnServers()).length, 0);
 failRead = true;
