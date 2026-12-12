@@ -5,12 +5,12 @@
  * services/calls.js и Realtime Database. Здесь только UI и медиапотоки:
  * окно входящего вызова, окно разговора, звуковые сигналы и управление.
  */
-import * as Calls from '../services/calls.js?v=26.12.12.02';
-import * as Chat from '../services/chat.js?v=26.12.12.02';
-import { dom } from './dom.js?v=26.12.12.02';
-import { applyProfileAvatar, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.12.12.02';
-import { state } from './state.js?v=26.12.12.02';
-import { toast } from './utils.js?v=26.12.12.02';
+import * as Calls from '../services/calls.js?v=26.12.12.03';
+import * as Chat from '../services/chat.js?v=26.12.12.03';
+import { dom } from './dom.js?v=26.12.12.03';
+import { applyProfileAvatar, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.12.12.03';
+import { state } from './state.js?v=26.12.12.03';
+import { toast } from './utils.js?v=26.12.12.03';
 
 /**
  * Состояние текущего звонка. Один звонок на вкладку: пока он активен,
@@ -66,6 +66,71 @@ const CALL_CONNECT_TIMEOUT = 30;
 
 /** Сколько ждём восстановления после краткого обрыва ICE. */
 const CALL_DISCONNECT_GRACE = 8;
+
+/**
+ * Сколько раз подряд звонящий может перезапустить ICE, пока соединение
+ * не встанет. Один перезапуск не спасает, когда TURN-релей обрывается
+ * регулярно (квота, перезапуск сервера, смена сети у собеседника):
+ * после каждой удавшейся попытки счётчик обнуляется в markConnected().
+ */
+const CALL_ICE_RESTART_ATTEMPTS = 3;
+
+/* ============================================================
+ *  Wake Lock: экран телефона не гаснет во время звонка
+ * ============================================================ */
+
+/**
+ * Экран телефона гаснет через минуту-две без касаний — ровно в этот момент
+ * система вытесняет вкладку: WebRTC-медиа и соединение с базой встают,
+ * а звонок обрывается «сам собой». Пока идёт разговор, держим экран
+ * включённым через Screen Wake Lock API. Браузеры без него (старый iOS,
+ * десктопный Firefox) работают как раньше.
+ */
+let wakeLock = null;
+let wakeLockWanted = false;
+let wakeLockAcquiredAt = 0;
+
+async function requestCallWakeLock() {
+  wakeLockWanted = true;
+  if (wakeLock) return;
+  if (!navigator.wakeLock?.request || document.visibilityState !== 'visible') return;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    // Звонок могли завершить, пока запрашивалась блокировка.
+    if (!wakeLockWanted || document.visibilityState !== 'visible') {
+      lock.release().catch(() => {});
+      return;
+    }
+    wakeLock = lock;
+    wakeLockAcquiredAt = Date.now();
+    lock.addEventListener('release', () => {
+      if (wakeLock === lock) wakeLock = null;
+      // Блокировку сняли вручную или вкладка снова стала видимой:
+      // звонок продолжается, значит, экран надо поднять снова.
+      // Если браузер снял её, едва получив, — он не хочет держать экран,
+      // повтор только закрутил бы цикл.
+      const heldLongEnough = Date.now() - wakeLockAcquiredAt > 1000;
+      if (heldLongEnough && wakeLockWanted && document.visibilityState === 'visible') {
+        requestCallWakeLock();
+      }
+    });
+  } catch (error) {
+    // Браузер не дал блокировку — просто продолжаем без неё.
+    console.warn('Не удалось удержать экран во время звонка:', error);
+  }
+}
+
+function releaseCallWakeLock() {
+  wakeLockWanted = false;
+  const lock = wakeLock;
+  wakeLock = null;
+  if (!lock) return;
+  try {
+    lock.release().catch(() => {});
+  } catch (error) {
+    // уже отпущена
+  }
+}
 
 /** Входящий звонок, который ещё не принят. */
 let incoming = null;
@@ -535,6 +600,8 @@ function resetCallObject() {
   clearRingTimeout();
   stopDuration();
   stopCallAudio();
+  // Звонка больше нет — экран можно снова разблокировать.
+  releaseCallWakeLock();
   call.active = false;
   call.callId = '';
   call.peerUid = '';
@@ -669,14 +736,21 @@ function scheduleDisconnectCheck() {
   }, CALL_DISCONNECT_GRACE * 1000);
 }
 
-/** Соединение не встало или развалилось: одна попытка перезапуска, затем конец. */
+/** Соединение не встало или развалилось: несколько попыток перезапуска, затем конец. */
 function handleConnectionFailed() {
   if (!call.active || call.ending || call.restartInProgress) return;
-  if (call.role === 'caller' && call.iceRestartAttempts < 1) {
+  if (call.role === 'caller' && call.iceRestartAttempts < CALL_ICE_RESTART_ATTEMPTS) {
     call.restartInProgress = true;
     restartIce().then((restarted) => {
       call.restartInProgress = false;
-      if (!restarted && call.active && !call.ending) {
+      if (!call.active || call.ending) return;
+      if (restarted) return;
+      // Перезапуск не удалось даже начать (сеть моргнула, база недоступна):
+      // сторож соединения даст ещё одну попытку, а на исходе попыток
+      // звонок завершится, чтобы не висеть в молчании.
+      if (call.iceRestartAttempts < CALL_ICE_RESTART_ATTEMPTS) {
+        startConnectWatchdog();
+      } else {
         endCall(connectionFailureText(), Calls.CALL_STATUS.ENDED, true);
       }
     });
@@ -827,21 +901,53 @@ function flushOutgoingCandidates() {
 
 function subscribeRemoteCandidates() {
   const side = call.role === 'caller' ? 'calleeCandidates' : 'callerCandidates';
-  addCallSubscription(Calls.subscribeToCandidates(call.callId, side, (candidate) => {
-    if (!call.pc || !call.active) return;
-    if (!call.remoteDescriptionSet) {
-      call.pendingCandidates.push(candidate);
-      return;
-    }
-    call.pc.addIceCandidate(candidate)
-      .catch((error) => console.warn('Не удалось добавить ICE-кандидат:', error));
-  }));
+  addCallSubscription(Calls.subscribeToCandidates(call.callId, side, addRemoteCandidate));
+}
+
+/**
+ * Все ufrag из текущего remote description. Перезапуск ICE меняет их,
+ * и кандидаты прошлого обмена к новому описанию уже не подходят.
+ */
+function remoteUfrags() {
+  const sdp = call.pc?.remoteDescription?.sdp;
+  const ufrags = new Set();
+  if (typeof sdp !== 'string') return ufrags;
+  for (const match of sdp.matchAll(/^a=ice-ufrag:(.+)$/gm)) ufrags.add(match[1].trim());
+  return ufrags;
+}
+
+/** Подходит ли кандидат собеседника к текущему remote description. */
+function candidateMatchesRemote(candidate) {
+  const got = candidate?.usernameFragment;
+  if (typeof got !== 'string' || !got) return true;
+  const ufrags = remoteUfrags();
+  if (!ufrags.size) return true;
+  return ufrags.has(got);
+}
+
+/**
+ * Поставить кандидат собеседника в работу. Пока remote description не применён
+ * или кандидат собран другим ICE-обменом (перезапуск собрал новые пары),
+ * он ждёт в очереди: addIceCandidate с чужим ufrag браузер отбрасывает,
+ * и кандидат теряется — после перезапуска соединение из-за этого не вставало.
+ */
+function addRemoteCandidate(candidate) {
+  if (!call.pc || !call.active || !candidate) return;
+  if (!call.remoteDescriptionSet || !candidateMatchesRemote(candidate)) {
+    call.pendingCandidates.push(candidate);
+    return;
+  }
+  call.pc.addIceCandidate(candidate)
+    .catch((error) => console.warn('Не удалось добавить ICE-кандидат:', error));
 }
 
 function flushPendingCandidates() {
   if (!call.pc || !call.remoteDescriptionSet) return;
-  const pending = call.pendingCandidates.splice(0);
+  const pending = call.pendingCandidates;
+  call.pendingCandidates = [];
   for (const candidate of pending) {
+    // Кандидат прошлого ICE-обмена новое описание не примет — он устарел.
+    if (!candidateMatchesRemote(candidate)) continue;
     call.pc.addIceCandidate(candidate)
       .catch((error) => console.warn('Не удалось добавить ICE-кандидат:', error));
   }
@@ -877,8 +983,16 @@ function syncRemoteTracks() {
 async function applyAnswer(data) {
   if (!call.pc || call.role !== 'caller' || !data?.answer?.sdp) return;
   if (data.answer.sdp === call.appliedAnswerSdp) return;
+  // Отметку ставим заранее, чтобы повторные события базы не запускали
+  // применение параллельно, но снимаем, если браузер ответил отказом:
+  // иначе повтор с тем же SDP был бы пропущен и звонок не восстановился.
   call.appliedAnswerSdp = data.answer.sdp;
-  await call.pc.setRemoteDescription({ type: 'answer', sdp: data.answer.sdp });
+  try {
+    await call.pc.setRemoteDescription({ type: 'answer', sdp: data.answer.sdp });
+  } catch (error) {
+    call.appliedAnswerSdp = '';
+    throw error;
+  }
   call.remoteDescriptionSet = true;
   flushPendingCandidates();
   if (call.status === Calls.CALL_STATUS.RINGING) setCallStatus('connecting');
@@ -893,13 +1007,26 @@ async function applyRenegotiation(data) {
   if (!call.pc || call.role !== 'callee' || !data?.offer?.sdp) return;
   if (data.offer.sdp === call.appliedOfferSdp) return;
   call.appliedOfferSdp = data.offer.sdp;
-  await call.pc.setRemoteDescription({ type: 'offer', sdp: data.offer.sdp });
+  try {
+    await call.pc.setRemoteDescription({ type: 'offer', sdp: data.offer.sdp });
+  } catch (error) {
+    // Сбрасываем отметку: следующее событие базы повторит попытку,
+    // а звонящий тем временем сможет прислать ещё один offer.
+    call.appliedOfferSdp = '';
+    throw error;
+  }
   call.remoteDescriptionSet = true;
   flushPendingCandidates();
   const answer = await call.pc.createAnswer();
   await call.pc.setLocalDescription(answer);
   await Calls.writeAnswer(call.callId, call.pc.localDescription, state.user.uid);
   setCallStatus('connecting');
+  // Начался новый раунд восстановления: снимаем ожидание перезапуска от
+  // звонящего и снова ставим сторож — соединение должно встать за отведённое
+  // время, иначе звонящий повторит ICE-рестарт, а мы завершим звонок.
+  clearConnectTimers();
+  call.peerRestartWaited = false;
+  startConnectWatchdog();
 }
 
 /** Следить за звонком: статус, ответ, камеры и завершение. */
@@ -920,7 +1047,9 @@ function handleCallData(data) {
   if (call.role === 'caller' && data.answer) {
     applyAnswer(data).catch((error) => {
       console.error('Не удалось применить SDP Answer:', error);
-      endCall('Не удалось установить соединение', Calls.CALL_STATUS.ENDED, true);
+      // Звонок не рвём сразу: соединение ещё может встать, а сторож
+      // запустит перезапуск ICE — с новым offer придёт новый answer.
+      if (!call.connectTimeout) startConnectWatchdog();
     });
   }
 
@@ -928,6 +1057,9 @@ function handleCallData(data) {
   if (call.role === 'callee' && data.offer) {
     applyRenegotiation(data).catch((error) => {
       console.warn('Не удалось применить новый SDP Offer:', error);
+      // Повторим при следующем событии звонка; если offer так и не встанет,
+      // сторож соединения завершит звонок сам.
+      if (!call.connectTimeout) startConnectWatchdog();
     });
   }
 
@@ -1073,6 +1205,8 @@ async function startCall(type) {
   call.role = 'caller';
   call.status = Calls.CALL_STATUS.RINGING;
   call.ending = false;
+  // Экран телефона не должен погаснуть, пока идёт дозвон и разговор.
+  requestCallWakeLock();
   updateCallButtons();
 
   let stream;
@@ -1334,6 +1468,8 @@ async function acceptIncoming() {
   call.role = 'callee';
   call.status = 'connecting';
   call.ending = false;
+  // Экран телефона не должен погаснуть во время разговора.
+  requestCallWakeLock();
   call.localStream = stream;
   call.cameraOn = info.type === Calls.CALL_TYPE_VIDEO;
   call.muted = false;
@@ -1668,6 +1804,12 @@ export function initCalls() {
     ensureAudioContext();
     if (call.active && remotePlaybackPaused()) resumeRemotePlayback();
   }, { capture: true });
+
+  // Браузер сам снимает блокировку экрана, когда вкладка уходит в фон:
+  // возвращаем её, пока звонок продолжается.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && wakeLockWanted) requestCallWakeLock();
+  });
 
   resetCallUi();
   updateCallButtons();
