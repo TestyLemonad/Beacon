@@ -1,16 +1,16 @@
-import * as Chat from '../services/chat.js?v=26.12.12.03';
-import * as Media from '../services/media.js?v=26.12.12.03';
-import * as Emoji from '../emoji.js?v=26.12.12.03';
-import { getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.12.03';
-import { buildUnreadDivider, computeUnreadDivider, isChatPanelVisible, renderPinBar, selectChat } from './chat-view.js?v=26.12.12.03';
-import { dom } from './dom.js?v=26.12.12.03';
-import { openCommentsModal } from './extras.js?v=26.12.12.03';
-import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.12.03';
-import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.12.03';
-import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.12.03';
-import { state } from './state.js?v=26.12.12.03';
-import { renderMessageMarkdown } from './markdown.js?v=26.12.12.03';
-import { bindBackdropClose, createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.12.03';
+import * as Chat from '../services/chat.js?v=26.12.13.04';
+import * as Media from '../services/media.js?v=26.12.13.04';
+import * as Emoji from '../emoji.js?v=26.12.13.04';
+import { getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.13.04';
+import { buildUnreadDivider, computeUnreadDivider, isChatPanelVisible, renderPinBar, selectChat } from './chat-view.js?v=26.12.13.04';
+import { dom } from './dom.js?v=26.12.13.04';
+import { openCommentsModal } from './extras.js?v=26.12.13.04';
+import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.13.04';
+import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.13.04';
+import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.13.04';
+import { state } from './state.js?v=26.12.13.04';
+import { renderMessageMarkdown } from './markdown.js?v=26.12.13.04';
+import { bindBackdropClose, createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.13.04';
 
 /**
  * Лента сообщений: рендер, устойчивый скролл, прочтение, опросы, просмотры
@@ -753,11 +753,12 @@ function handleMessagesScroll() {
   if (!container || container.clientHeight <= 0 || !state.activeChatId || !state.messagesLoaded) return;
 
   // Игнорируем событие scroll, вызванное нашей программной установкой scrollTop.
+  // Не сбрасываем programmaticTop сразу: браузер может послать несколько событий
+  // подряд, и второе не должно выглядеть как ручное взаимодействие.
   if (
     scrollState.programmaticTop !== null
     && Math.abs(container.scrollTop - scrollState.programmaticTop) <= 2
   ) {
-    scrollState.programmaticTop = null;
     scrollState.lastScrollTop = container.scrollTop;
     return;
   }
@@ -791,9 +792,13 @@ function handleMessagesScroll() {
       scheduleChatListRender();
     }
   } else {
+    const leftBottom = state.stickToBottom;
     state.stickToBottom = false;
     scrollState.anchor = captureAnchor(container, { allowDivider: true });
     scheduleSaveScrollAnchor();
+    // При подъёме от нижнего края у активного чата может появиться значок
+    // непрочитанных: пока лента была внизу, isChatUnread его скрывал.
+    if (leftBottom) scheduleChatListRender();
   }
 
   updateScrollBottomButton();

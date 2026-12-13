@@ -1,14 +1,14 @@
-import * as Chat from '../services/chat.js?v=26.12.12.03';
-import * as Emoji from '../emoji.js?v=26.12.12.03';
-import { archivedChats, openChatCtxMenu } from './chat-list-menu.js?v=26.12.12.03';
-import { isChatPanelVisible, selectChat } from './chat-view.js?v=26.12.12.03';
-import { dom } from './dom.js?v=26.12.12.03';
-import { syncMessageList } from './messages.js?v=26.12.12.03';
-import { chatMuteInfo, isChatMuted } from './notifications.js?v=26.12.12.03';
-import { closePrefsModal } from './prefs.js?v=26.12.12.03';
-import { CHAT_TYPE_ICONS, applyChatAvatar, buildNameWithStatus, chatItemStatus, chatStatusFor, createIcon, getChatPreview, getChatStatus, getChatTitle, getPrivatePeerUid, hydrateUsers } from './profile-view.js?v=26.12.12.03';
-import { DEV_CHANNEL_ID, state } from './state.js?v=26.12.12.03';
-import { bindBackdropClose, createEl, formatListTime, toast } from './utils.js?v=26.12.12.03';
+import * as Chat from '../services/chat.js?v=26.12.13.04';
+import * as Emoji from '../emoji.js?v=26.12.13.04';
+import { archivedChats, openChatCtxMenu } from './chat-list-menu.js?v=26.12.13.04';
+import { isChatPanelVisible, selectChat } from './chat-view.js?v=26.12.13.04';
+import { dom } from './dom.js?v=26.12.13.04';
+import { syncMessageList } from './messages.js?v=26.12.13.04';
+import { chatMuteInfo, isChatMuted } from './notifications.js?v=26.12.13.04';
+import { closePrefsModal } from './prefs.js?v=26.12.13.04';
+import { CHAT_TYPE_ICONS, applyChatAvatar, buildNameWithStatus, chatItemStatus, chatStatusFor, createIcon, getChatPreview, getChatStatus, getChatTitle, getPrivatePeerUid, hydrateUsers } from './profile-view.js?v=26.12.13.04';
+import { DEV_CHANNEL_ID, state } from './state.js?v=26.12.13.04';
+import { bindBackdropClose, createEl, formatListTime, toast } from './utils.js?v=26.12.13.04';
 
 /**
  * Список чатов, архив и промо-канал @dev
@@ -71,7 +71,9 @@ export function visibleChats() {
 
 /** Ключ кэша счётчика непрочитанных: меняется при новом сообщении/прочтении. */
 function unreadKey(chatId, chat) {
-  return `${chat?.lastMessage?.timestamp || 0}:${Number(state.reads.get(chatId)) || 0}`;
+  // Размер чёрного списка участвует в ключе: после блокировки нужно пересчитать
+  // счётчик с учётом скрытых сообщений, даже если граница прочтения не менялась.
+  return `${chat?.lastMessage?.timestamp || 0}:${Number(state.reads.get(chatId)) || 0}:${state.blocked.size}`;
 }
 
 /** Обновить значок непрочитанных в конкретном элементе списка. */
@@ -125,8 +127,14 @@ function ensureUnreadCount(item, chatId, chat) {
   if (state.unreadFetches.has(fetchKey)) return;
   state.unreadFetches.add(fetchKey);
 
-  Chat.countUnreadMessages(chatId, state.user.uid, mineRead)
+  Chat.countUnreadMessages(chatId, state.user.uid, mineRead, {
+    blockedUids: state.blocked,
+    localDeleted: state.localDeleted,
+  })
     .then((count) => {
+      // Пока идёт запрос, граница прочтения могла измениться: не перетираем
+      // уже пересобранный (с новым счётчиком) элемент устаревшим результатом.
+      if (unreadKey(chatId, state.chats.get(chatId) || null) !== key) return;
       state.unreadCounts.set(chatId, { key, count });
       document.querySelectorAll(`.chat-item[data-chat-id="${CSS.escape(chatId)}"]`)
         .forEach((el) => applyUnreadBadge(el, count));
@@ -252,6 +260,10 @@ function chatListItemSignature(chatId, chat) {
   const peerUid = chat?.type === 'private' ? getPrivatePeerUid(chat) : null;
   const peerAvatar = peerUid ? Chat.getCachedUserProfile(peerUid)?.avatar : null;
   const status = chatItemStatus(chatId, chat);
+  // Граница прочтения участвует в подписи: после загрузки /user_reads
+  // (или после чтения части сообщений) элемент должен пересобираться,
+  // иначе старый счётчик непрочитанных останется на месте.
+  const mineRead = Number(state.reads.get(chatId)) || 0;
   return [
     chatId,
     chatId === state.activeChatId ? 1 : 0,
@@ -260,6 +272,10 @@ function chatListItemSignature(chatId, chat) {
     getChatPreview(chat),
     chat?.lastMessage?.timestamp || 0,
     isChatUnread(chatId, chat) ? 1 : 0,
+    mineRead,
+    // Чёрный список влияет на счётчик: после блокировки собеседника элемент
+    // должен пересобраться и пересчитать непрочитанные без его сообщений.
+    state.blocked.size,
     getChatMeta(chatId).pinnedAt ? 1 : 0,
     isChatMuted(chatId) ? 1 : 0,
     chat?.avatar ? JSON.stringify(chat.avatar) : '',

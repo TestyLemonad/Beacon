@@ -1,6 +1,6 @@
-import { notifyMessage } from './push.js?v=26.12.12.03';
-import * as Media from './media.js?v=26.12.12.03';
-import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.12.03';
+import { notifyMessage } from './push.js?v=26.12.13.04';
+import * as Media from './media.js?v=26.12.13.04';
+import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.13.04';
 /**
  * Beacon — сервис чатов, профилей и сообщений.
  *
@@ -78,7 +78,7 @@ import {
   runTransaction,
   increment,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { auth, db } from '../firebase-config.js?v=26.12.12.03';
+import { auth, db } from '../firebase-config.js?v=26.12.13.04';
 
 /** Устаревший лимит страниц; оставлен для совместимости внешних вызовов. */
 export const MESSAGES_PAGE_SIZE = 50;
@@ -3334,16 +3334,23 @@ export function subscribeToChatReads(uid, chatId, onChange, onError = null) {
 /**
  * Сколько чужих сообщений в чате новее ts (для счётчика непрочитанных).
  * Берём последние 100 сообщений — индексов в правилах БД не требуется.
+ * Заблокированные собеседники и сообщения, удалённые только у пользователя,
+ * в счётчик не входят — так же, как их не показывает лента.
+ * @param {Set<string>|null} [blockedUids]
+ * @param {Set<string>|null} [localDeleted] — ключи «chatId/msgId»
  * @returns {Promise<number>}
  */
-export async function countUnreadMessages(chatId, uid, sinceTs) {
+export async function countUnreadMessages(chatId, uid, sinceTs, { blockedUids = null, localDeleted = null } = {}) {
   if (!chatId || !uid) return 0;
   const from = Math.floor(Number(sinceTs) || 0);
   const snapshot = await get(query(ref(db, `messages/${chatId}`), limitToLast(100)));
   let count = 0;
   snapshot.forEach((child) => {
     const message = child.val() || {};
-    if (message.sender !== uid && (Number(message.timestamp) || 0) > from) count += 1;
+    if (message.sender === uid || (Number(message.timestamp) || 0) <= from) return;
+    if (blockedUids && blockedUids.has(message.sender)) return;
+    if (localDeleted && localDeleted.has(`${chatId}/${child.key}`)) return;
+    count += 1;
   });
   return count;
 }
