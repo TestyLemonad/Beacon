@@ -1,16 +1,16 @@
-import * as Chat from '../services/chat.js?v=26.12.13.04';
-import * as Media from '../services/media.js?v=26.12.13.04';
-import * as Emoji from '../emoji.js?v=26.12.13.04';
-import { getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.13.04';
-import { buildUnreadDivider, computeUnreadDivider, isChatPanelVisible, renderPinBar, selectChat } from './chat-view.js?v=26.12.13.04';
-import { dom } from './dom.js?v=26.12.13.04';
-import { openCommentsModal } from './extras.js?v=26.12.13.04';
-import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.13.04';
-import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.13.04';
-import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.13.04';
-import { state } from './state.js?v=26.12.13.04';
-import { renderMessageMarkdown } from './markdown.js?v=26.12.13.04';
-import { bindBackdropClose, createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.13.04';
+import * as Chat from '../services/chat.js?v=26.12.13.05';
+import * as Media from '../services/media.js?v=26.12.13.05';
+import * as Emoji from '../emoji.js?v=26.12.13.05';
+import { getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.13.05';
+import { buildUnreadDivider, computeUnreadDivider, isChatPanelVisible, renderPinBar, selectChat } from './chat-view.js?v=26.12.13.05';
+import { dom } from './dom.js?v=26.12.13.05';
+import { openCommentsModal } from './extras.js?v=26.12.13.05';
+import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.13.05';
+import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.13.05';
+import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.13.05';
+import { state } from './state.js?v=26.12.13.05';
+import { renderMessageMarkdown } from './markdown.js?v=26.12.13.05';
+import { bindBackdropClose, createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.13.05';
 
 /**
  * Лента сообщений: рендер, устойчивый скролл, прочтение, опросы, просмотры
@@ -1679,10 +1679,179 @@ function buildAttachmentBlock(source) {
   return wrap;
 }
 
+const MEDIA_PLAYER_ICONS = {
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>',
+  volume: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3zm12.5 3a3.5 3.5 0 0 0-2-3.16v6.32a3.5 3.5 0 0 0 2-3.16zm-2-8.77v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54z"/></svg>',
+  muted: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3zm13.59 3 2.7 2.71-1.41 1.41-2.7-2.7-2.71 2.7-1.41-1.41 2.7-2.71-2.7-2.7 1.41-1.41 2.71 2.7 2.7-2.7 1.41 1.41z"/></svg>',
+  fullscreen: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg>',
+};
+
+function mediaPlayerButton(icon, label, className = '') {
+  const button = createEl('button', `media-player-button ${className}`.trim());
+  button.type = 'button';
+  button.setAttribute('aria-label', label);
+  button.title = label;
+  button.innerHTML = MEDIA_PLAYER_ICONS[icon];
+  return button;
+}
+
+function formatMediaTime(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const value = Math.floor(seconds);
+  const hours = Math.floor(value / 3600);
+  const minutes = Math.floor((value % 3600) / 60);
+  const remainder = String(value % 60).padStart(2, '0');
+  return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${remainder}` : `${minutes}:${remainder}`;
+}
+
+/** Собрать собственный аудио- или видеоплеер для вложения сообщения. */
+function buildCustomMediaPlayer(kind, url, name, { compact = false } = {}) {
+  const isVideo = kind === 'video';
+  const root = createEl('div', `custom-media-player ${isVideo ? 'custom-video-player' : 'custom-audio-player'}${compact ? ' is-compact' : ''}`);
+  const media = document.createElement(isVideo ? 'video' : 'audio');
+  media.preload = 'metadata';
+  media.src = url;
+  if (isVideo) {
+    media.playsInline = true;
+    media.setAttribute('aria-label', name || 'Видеозапись');
+  }
+
+  const playButton = mediaPlayerButton('play', 'Воспроизвести', 'media-player-play');
+  const seek = document.createElement('input');
+  seek.type = 'range';
+  seek.min = '0';
+  seek.max = '1000';
+  seek.value = '0';
+  seek.className = 'media-player-seek';
+  seek.setAttribute('aria-label', 'Позиция воспроизведения');
+  const current = createEl('span', 'media-player-current', '0:00');
+  const duration = createEl('span', 'media-player-duration', '0:00');
+  const muteButton = mediaPlayerButton('volume', 'Выключить звук', 'media-player-mute');
+  const volume = document.createElement('input');
+  volume.type = 'range';
+  volume.min = '0';
+  volume.max = '1';
+  volume.step = '0.05';
+  volume.value = '1';
+  volume.className = 'media-player-volume';
+  volume.setAttribute('aria-label', 'Громкость');
+
+  let controls;
+  if (isVideo) {
+    const stage = createEl('div', 'custom-video-stage');
+    const bigPlay = mediaPlayerButton('play', 'Воспроизвести', 'media-player-big-play');
+    controls = createEl('div', 'custom-video-controls');
+    const seekRow = createEl('div', 'media-player-seek-row');
+    seekRow.append(seek);
+    const bottomRow = createEl('div', 'media-player-bottom-row');
+    bottomRow.append(playButton, current, duration, muteButton, volume);
+    if (!compact) bottomRow.append(mediaPlayerButton('fullscreen', 'На весь экран', 'media-player-fullscreen'));
+    controls.append(seekRow, bottomRow);
+    stage.append(media, bigPlay, controls);
+    root.append(stage);
+    bigPlay.addEventListener('click', () => media.paused ? media.play().catch(() => {}) : media.pause());
+    root._stage = stage;
+  } else {
+    const main = createEl('div', 'custom-audio-main');
+    const info = createEl('div', 'custom-audio-info');
+    info.append(createEl('div', 'custom-audio-name', name || 'Аудиозапись'));
+    const waveform = createEl('div', 'custom-audio-waveform');
+    const waveBars = [24, 42, 31, 58, 76, 48, 66, 35, 83, 56, 40, 70, 92, 52, 34, 64, 78, 45, 60, 30, 72, 50, 38, 62, 82, 43, 57, 28, 68, 46, 76, 35, 55, 88, 44, 64];
+    waveBars.forEach((height) => {
+      const bar = createEl('i');
+      bar.style.height = `${height}%`;
+      waveform.append(bar);
+    });
+    const timeRow = createEl('div', 'custom-audio-time-row');
+    timeRow.append(current, duration);
+    info.append(waveform, timeRow);
+    main.append(playButton, info);
+    const audioControls = createEl('div', 'custom-audio-controls');
+    audioControls.append(seek, muteButton, volume);
+    root.append(main, audioControls);
+  }
+
+  const updateProgress = () => {
+    const total = Number.isFinite(media.duration) ? media.duration : 0;
+    const progress = total ? Math.min(1000, Math.round((media.currentTime / total) * 1000)) : 0;
+    seek.value = String(progress);
+    seek.disabled = !total;
+    seek.style.setProperty('--seek-progress', `${progress / 10}%`);
+    current.textContent = formatMediaTime(media.currentTime);
+    duration.textContent = formatMediaTime(total);
+    const playedBars = root.querySelectorAll('.custom-audio-waveform i');
+    playedBars.forEach((bar, index) => {
+      bar.classList.toggle('is-played', (index / Math.max(1, playedBars.length - 1)) * 100 <= progress / 10);
+    });
+  };
+  const updatePlayback = () => {
+    const playing = !media.paused && !media.ended;
+    playButton.innerHTML = MEDIA_PLAYER_ICONS[playing ? 'pause' : 'play'];
+    playButton.setAttribute('aria-label', playing ? 'Приостановить' : 'Воспроизвести');
+    playButton.title = playing ? 'Приостановить' : 'Воспроизвести';
+    const bigPlay = root.querySelector('.media-player-big-play');
+    if (bigPlay) {
+      bigPlay.innerHTML = MEDIA_PLAYER_ICONS[playing ? 'pause' : 'play'];
+      bigPlay.setAttribute('aria-label', playing ? 'Приостановить' : 'Воспроизвести');
+      bigPlay.classList.toggle('is-hidden', playing);
+      bigPlay.disabled = playing;
+    }
+    root.classList.toggle('is-playing', playing);
+  };
+  const updateVolume = () => {
+    const muted = media.muted || media.volume === 0;
+    muteButton.innerHTML = MEDIA_PLAYER_ICONS[muted ? 'muted' : 'volume'];
+    muteButton.setAttribute('aria-label', muted ? 'Включить звук' : 'Выключить звук');
+    muteButton.title = muted ? 'Включить звук' : 'Выключить звук';
+    volume.value = muted ? '0' : String(media.volume);
+    volume.style.setProperty('--volume-progress', `${muted ? 0 : media.volume * 100}%`);
+  };
+
+  playButton.addEventListener('click', () => media.paused ? media.play().catch(() => {}) : media.pause());
+  muteButton.addEventListener('click', () => { media.muted = !media.muted; updateVolume(); });
+  volume.addEventListener('input', () => {
+    media.volume = Number(volume.value);
+    media.muted = media.volume === 0;
+    updateVolume();
+  });
+  seek.addEventListener('input', () => {
+    if (Number.isFinite(media.duration)) media.currentTime = (Number(seek.value) / 1000) * media.duration;
+    updateProgress();
+  });
+  root.querySelector('.media-player-fullscreen')?.addEventListener('click', () => {
+    const stage = root._stage;
+    if (!document.fullscreenElement) stage?.requestFullscreen?.().catch(() => {});
+    else document.exitFullscreen?.().catch(() => {});
+  });
+  [playButton, muteButton, seek, volume, ...root.querySelectorAll('.media-player-big-play, .media-player-fullscreen')]
+    .forEach((control) => control.addEventListener('click', (event) => event.stopPropagation()));
+  media.addEventListener('click', (event) => {
+    if (!isVideo) return;
+    event.stopPropagation();
+    media.paused ? media.play().catch(() => {}) : media.pause();
+  });
+  media.addEventListener('timeupdate', updateProgress);
+  media.addEventListener('durationchange', updateProgress);
+  media.addEventListener('loadedmetadata', () => { updateProgress(); reconcileScrollOnResize(); });
+  media.addEventListener('play', updatePlayback);
+  media.addEventListener('pause', updatePlayback);
+  media.addEventListener('ended', updatePlayback);
+  media.addEventListener('volumechange', updateVolume);
+  media.addEventListener('error', () => {
+    root.classList.add('has-error');
+    reconcileScrollOnResize();
+  }, { once: true });
+  root.addEventListener('click', (event) => event.stopPropagation());
+  updateProgress();
+  updatePlayback();
+  updateVolume();
+  return root;
+}
+
 /**
- * Плитка альбома. Клик по картинке открывает лайтбокс сразу на этом фото,
- * клик по видео — обычный проигрыватель в лайтбоксе недоступен, поэтому
- * видео остаётся обычным <video>.
+ * Плитка альбома. Фото открывается в лайтбоксе, видео получает компактный
+ * кастомный плеер прямо в ячейке альбома.
  */
 function buildAlbumTile(attachment, index, list) {
   const url = Media.resolveAttachmentUrl(attachment);
@@ -1691,13 +1860,7 @@ function buildAlbumTile(attachment, index, list) {
 
   if (mime.startsWith('video/')) {
     const box = createEl('div', 'bubble-album-tile is-video');
-    const video = document.createElement('video');
-    video.controls = true;
-    video.playsInline = true;
-    video.preload = 'metadata';
-    video.src = url;
-    video.title = name;
-    box.append(video);
+    box.append(buildCustomMediaPlayer('video', url, name, { compact: true }));
     box.append(createEl('span', 'bubble-album-more hidden'));
     return box;
   }
@@ -1770,32 +1933,18 @@ function buildSingleAttachment(attachment) {
 
   if (mime.startsWith('audio/')) {
     const box = createEl('div', 'attachment-audio');
-    const audio = document.createElement('audio');
-    audio.controls = true;
-    audio.preload = 'metadata';
-    audio.src = url;
-    const meta = createEl('div', 'attachment-media-meta', `${name} · ${sizeLabel}`);
-    box.append(audio, meta);
+    const player = buildCustomMediaPlayer('audio', url, name);
+    const meta = createEl('div', 'attachment-media-meta', sizeLabel);
+    box.append(player, meta);
     wrap.append(box);
     return wrap;
   }
 
   if (mime.startsWith('video/')) {
     const box = createEl('div', 'attachment-video');
-    const video = document.createElement('video');
-    video.className = 'is-loading';
-    video.controls = true;
-    video.playsInline = true;
-    video.preload = 'metadata';
-    video.src = url;
-    const done = () => {
-      video.classList.remove('is-loading');
-      reconcileScrollOnResize();
-    };
-    video.addEventListener('loadedmetadata', done, { once: true });
-    video.addEventListener('error', done, { once: true });
+    const player = buildCustomMediaPlayer('video', url, name);
     const meta = createEl('div', 'attachment-media-meta', `${name} · ${sizeLabel}`);
-    box.append(video, meta);
+    box.append(player, meta);
     wrap.append(box);
     return wrap;
   }
