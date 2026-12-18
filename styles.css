@@ -1144,8 +1144,15 @@ textarea:-webkit-autofill {
   margin: 0.55em 0;
   overflow-x: auto;
   overflow-y: hidden;
+  /* Широкую формулу можно прокрутить, но видимая полоса не мешает сообщению. */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  overscroll-behavior-x: contain;
   text-align: center;
   -webkit-overflow-scrolling: touch;
+}
+.markdown-body .markdown-latex-block::-webkit-scrollbar {
+  display: none;
 }
 .markdown-body .markdown-latex-block .katex-display {
   margin: 0;
