@@ -1140,12 +1140,54 @@ textarea:-webkit-autofill {
   vertical-align: middle;
 }
 .markdown-body .markdown-latex-block {
+  --latex-scroll-cover: var(--bg-elevated);
   display: block;
   margin: 0.55em 0;
   overflow-x: auto;
   overflow-y: hidden;
+  /* Маска local скрывает тень в конце прокрутки, а тень scroll остаётся
+     у видимого правого края только пока есть куда прокручивать формулу. */
+  background:
+    linear-gradient(to right, transparent, var(--latex-scroll-cover) 40%) right center,
+    radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, 0.22), transparent) right center;
+  background-repeat: no-repeat;
+  background-size: 36px 100%, 18px 100%;
+  background-attachment: local, scroll;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  overscroll-behavior-x: contain;
   text-align: center;
   -webkit-overflow-scrolling: touch;
+}
+.message.own .markdown-body .markdown-latex-block {
+  --latex-scroll-cover: var(--accent);
+}
+.markdown-body .markdown-latex-block::-webkit-scrollbar {
+  display: none;
+}
+/* На десктопе нужен привычный способ прокрутки мышью: оставляем тонкую
+   полосу, а на touch-устройствах она остаётся скрытой базовыми правилами. */
+@media (hover: hover) and (pointer: fine) {
+  .markdown-body .markdown-latex-block {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+    -ms-overflow-style: auto;
+  }
+  .markdown-body .markdown-latex-block::-webkit-scrollbar {
+    display: block;
+    width: 6px;
+    height: 6px;
+  }
+  .markdown-body .markdown-latex-block::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .markdown-body .markdown-latex-block::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: var(--border-strong);
+  }
+  .markdown-body .markdown-latex-block::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
+  }
 }
 .markdown-body .markdown-latex-block .katex-display {
   margin: 0;
