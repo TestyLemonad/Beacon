@@ -14,7 +14,7 @@
  * и unicode-emoji-json; картинки всегда грузятся только с домена форка.
  */
 
-import { bindBackdropClose } from './ui/utils.js?v=26.12.13.05';
+import { bindBackdropClose } from './ui/utils.js?v=26.12.18.01';
 
 const CDN_ORIGIN = 'https://emoji.beacon.testylemonad.ru';
 const EMOJI_ASSET_BASE = `${CDN_ORIGIN}/assets/svg/`;
@@ -23,8 +23,8 @@ const EMOJI_ASSET_BASE = `${CDN_ORIGIN}/assets/svg/`;
  * Подключается в index.html обычным <script defer>, поэтому к моменту
  * первого рендера window.twemoji уже есть; здесь — запасная загрузка.
  */
-const TWEMOJI_SRC = './vendor/twemoji.min.js?v=26.12.13.05';
-const CATALOG_URL = './data/emoji.json?v=26.12.13.05';
+const TWEMOJI_SRC = './vendor/twemoji.min.js?v=26.12.18.01';
+const CATALOG_URL = './data/emoji.json?v=26.12.18.01';
 
 /**
  * Контейнеры, где эмодзи заменяются на Twemoji. Специально не включаем
@@ -167,17 +167,18 @@ function handleEmojiImageError() {
 function parseRoot(root) {
   if (!twemoji || !root || !root.isConnected) return;
 
-  // Не заменять эмодзи внутри Markdown-кода: код должен оставаться буквальным.
-  // Twemoji сам пропускает textarea, поэтому на время парсинга маскируем только
-  // верхнеуровневые code/pre-узлы, а затем восстанавливаем исходные элементы.
-  const skippedCode = [];
-  for (const node of root.querySelectorAll?.('.markdown-body pre, .markdown-body code') || []) {
-    if (node.parentElement?.closest('.markdown-body pre, .markdown-body code')) continue;
+  // Не заменять эмодзи внутри Markdown-кода и формул: их текст должен
+  // оставаться буквальным. Twemoji сам пропускает textarea, поэтому на время
+  // парсинга маскируем только верхнеуровневые узлы, затем восстанавливаем их.
+  const skippedNodes = [];
+  const skippedSelector = '.markdown-body pre, .markdown-body code, .markdown-body .markdown-latex';
+  for (const node of root.querySelectorAll?.(skippedSelector) || []) {
+    if (node.parentElement?.closest(skippedSelector)) continue;
     const placeholder = document.createElement('textarea');
     placeholder.hidden = true;
     placeholder.setAttribute('aria-hidden', 'true');
     node.replaceWith(placeholder);
-    skippedCode.push({ node, placeholder });
+    skippedNodes.push({ node, placeholder });
   }
 
   try {
@@ -195,7 +196,7 @@ function parseRoot(root) {
       onerror: handleEmojiImageError,
     });
   } finally {
-    for (const { node, placeholder } of skippedCode) placeholder.replaceWith(node);
+    for (const { node, placeholder } of skippedNodes) placeholder.replaceWith(node);
   }
 }
 
