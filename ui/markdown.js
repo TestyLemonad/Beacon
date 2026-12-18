@@ -1,6 +1,7 @@
-import MarkdownIt from '../vendor/markdown-it-15.0.3.esm.min.js?v=26.12.13.05';
-import markdownItFootnote from '../vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.13.05';
-import DOMPurify from '../vendor/dompurify-3.5.0.es.js?v=26.12.13.05';
+import MarkdownIt from '../vendor/markdown-it-15.0.3.esm.min.js?v=26.12.18.01';
+import markdownItFootnote from '../vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.18.01';
+import DOMPurify from '../vendor/dompurify-3.5.0.es.js?v=26.12.18.01';
+import katex from '../vendor/katex-0.19.1/katex.esm.js?v=26.12.18.01';
 
 /**
  * Рендер Markdown в сообщениях.
@@ -30,6 +31,8 @@ const SAFE_MARKDOWN_CLASSES = new Set([
   'markdown-alert-important', 'markdown-alert-note', 'markdown-alert-title',
   'markdown-alert-tip', 'markdown-alert-warning', 'markdown-task-checkbox',
   'markdown-task-list', 'markdown-task-list-item',
+  'markdown-latex', 'markdown-latex-inline', 'markdown-latex-block',
+  'markdown-latex-rendered', 'markdown-latex-error',
 ]);
 const LANGUAGE_CLASS_REGEX = /^language-[A-Za-z0-9_+.-]{1,40}$/;
 
@@ -40,6 +43,24 @@ const SANITIZE_OPTIONS = {
   ALLOW_ARIA_ATTR: true,
   RETURN_DOM_FRAGMENT: true,
 };
+
+// KaTeX генерирует собственный HTML после основной санитизации Markdown.
+// SVG нужен для растягиваемых разделителей и корней, поэтому он разрешён
+// только здесь, а не в HTML, присланном пользователем. MathML не включаем:
+// HTML-вывод с доступной подписью проще и предсказуемее для санитайзера.
+const LATEX_SANITIZE_OPTIONS = {
+  ALLOWED_TAGS: ['span', 'svg', 'path', 'line'],
+  ALLOWED_ATTR: [
+    'class', 'aria-hidden', 'style', 'xmlns', 'width', 'height', 'viewBox',
+    'preserveAspectRatio', 'd', 'x1', 'x2', 'y1', 'y2', 'stroke-width',
+  ],
+  ALLOW_DATA_ATTR: false,
+  ALLOW_ARIA_ATTR: true,
+  RETURN_DOM_FRAGMENT: true,
+};
+
+const MAX_LATEX_SOURCE_LENGTH = 2000;
+const MAX_LATEX_FORMULAS_PER_MESSAGE = 20;
 
 const MENTION_REGEX = /[@#][A-Za-z0-9_А-Яа-яЁё]{2,32}/g;
 // Верхняя граница числа картинок в одном сообщении (см. app_config в базе).
@@ -126,6 +147,147 @@ function addTokenClass(token, className) {
   const classes = String(token.attrGet('class') || '').split(/\s+/).filter(Boolean);
   if (!classes.includes(className)) classes.push(className);
   token.attrSet('class', classes.join(' '));
+}
+
+/** Проверить, что разделитель не экранирован нечётным числом бэкслэшей. */
+function isEscapedDelimiter(source, index) {
+  let backslashes = 0;
+  for (let cursor = index - 1; cursor >= 0 && source[cursor] === '\\'; cursor -= 1) {
+    backslashes += 1;
+  }
+  return backslashes % 2 === 1;
+}
+
+/** Найти конец code span, чтобы не искать закрывающий делимитер внутри него. */
+function markdownCodeSpanEnd(source, start) {
+  let ticks = 0;
+  while (source[start + ticks] === '`') ticks += 1;
+  if (!ticks) return -1;
+
+  let cursor = start + ticks;
+  while (cursor < source.length) {
+    if (source[cursor] !== '`') {
+      cursor += 1;
+      continue;
+    }
+    let closingTicks = 0;
+    while (source[cursor + closingTicks] === '`') closingTicks += 1;
+    if (closingTicks === ticks) return cursor + closingTicks;
+    cursor += closingTicks;
+  }
+  return -1;
+}
+
+/**
+ * Найти закрывающий делимитер LaTeX. Code span между открывающим и
+ * закрывающим делимитерами отменяет распознавание: иначе доллары внутри
+ * `` `код` `` могли бы съесть часть сообщения.
+ */
+function findLatexClosing(source, start, delimiter, allowNewline) {
+  let cursor = start;
+  while (cursor < source.length) {
+    if (!allowNewline && (source[cursor] === '\n' || source[cursor] === '\r')) return -1;
+    if (source[cursor] === '`') {
+      if (markdownCodeSpanEnd(source, cursor) >= 0) return -1;
+    }
+    if (source.startsWith(delimiter, cursor) && !isEscapedDelimiter(source, cursor)) {
+      // Одиночный $ не должен закрывать формулу на одной из $$.
+      if (delimiter === '$' && (source[cursor + 1] === '$' || source[cursor - 1] === '$')) {
+        cursor += 1;
+        continue;
+      }
+      return cursor;
+    }
+    cursor += 1;
+  }
+  return -1;
+}
+
+/**
+ * Inline-правило для $...$, $$...$$, \(...\) и \[...\].
+ * Оно выполняется до escape-правила Markdown, поэтому TeX-делимитеры не теряют
+ * обратный слэш, а обычные экранированные доллары продолжают работать.
+ */
+function latexInlineRule(state, silent) {
+  const source = state.src;
+  const start = state.pos;
+  let delimiter;
+  let closing;
+  let displayMode = false;
+  let allowNewline = false;
+
+  if (source.startsWith('$$', start)) {
+    delimiter = '$$';
+    closing = '$$';
+    displayMode = true;
+    allowNewline = true;
+  } else if (source[start] === '$') {
+    delimiter = '$';
+    closing = '$';
+  } else if (source.startsWith('\\(', start)) {
+    delimiter = '\\(';
+    closing = '\\)';
+  } else if (source.startsWith('\\[', start)) {
+    delimiter = '\\[';
+    closing = '\\]';
+    displayMode = true;
+    allowNewline = true;
+  } else {
+    return false;
+  }
+
+  const contentStart = start + delimiter.length;
+  if (delimiter === '$' && /\s/.test(source[contentStart] || '')) {
+    if (silent) return false;
+    state.pending += '$';
+    state.pos = contentStart;
+    return true;
+  }
+  const contentEnd = findLatexClosing(source, contentStart, closing, allowNewline);
+  const content = contentEnd >= 0 ? source.slice(contentStart, contentEnd) : '';
+  let valid = contentEnd >= 0 && Boolean(content.trim());
+
+  // Не интерпретируем доллары в ценах как формулу: пробелы у границ и цифра
+  // сразу после закрывающего $ запрещены для одиночного inline-делимитера.
+  if (valid && delimiter === '$') {
+    valid = !/^\s|\s$/.test(content) && !/[0-9]/.test(source[contentEnd + 1] || '');
+  }
+
+  if (!valid) {
+    if (delimiter === '$') {
+      if (silent) return false;
+      const numericPair = contentEnd >= 0
+        && (/\d/.test(content) || /[0-9]/.test(source[contentEnd + 1] || ''));
+      if (numericPair) {
+        // Невалидную числовую пару вроде $5 and $6 не разбираем заново со
+        // второго доллара: иначе он может захватить доллары из следующего
+        // предложения. Обычный текст с долларами при этом не поглощается.
+        state.pending += source.slice(start, contentEnd + 1);
+        state.pos = contentEnd + 1;
+      } else {
+        // Не закрытую формулу не мешаем последующим настоящим формулам.
+        state.pending += '$';
+        state.pos = contentStart;
+      }
+      return true;
+    }
+    // Не даём второй $ в не закрытом $$ начать новую формулу.
+    if (delimiter === '$$' && !silent) {
+      state.pending += '$$';
+      state.pos = contentStart;
+      return true;
+    }
+    return false;
+  }
+
+  if (!silent) {
+    const token = state.push('beacon_latex', 'span', 0);
+    token.content = content;
+    token.meta = { displayMode };
+    token.markup = delimiter;
+  }
+  state.pos = contentEnd + closing.length;
+  return true;
 }
 
 /** GitHub Alerts: [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION]. */
@@ -267,6 +429,7 @@ const markdown = new MarkdownIt({
   xhtmlOut: false,
 });
 markdown.use(markdownItFootnote);
+markdown.inline.ruler.before('escape', 'beacon_latex', latexInlineRule);
 
 // Сохраняем прежнюю авто-ссылку для www.example.com, но сразу переводим её
 // на HTTPS. linkify-it по умолчанию автоматически распознаёт только схемы.
@@ -286,6 +449,13 @@ markdown.linkify.add('www.', {
 // схемы до генерации HTML. Отдельно проверяем src картинок после разбора.
 markdown.validateLink = (url) => Boolean(safeMarkdownUrl(url));
 markdown.core.ruler.after('inline', 'beacon_gfm_enhancements', enhanceGfmTokens);
+markdown.renderer.rules.beacon_latex = (tokens, index) => {
+  const token = tokens[index];
+  const modeClass = token.meta?.displayMode ? 'markdown-latex-block' : 'markdown-latex-inline';
+  // Сначала оставляем исходный TeX в безопасном span. KaTeX-HTML создаётся
+  // только после DOMPurify, чтобы обычный raw HTML не получил style/SVG.
+  return `<span class="markdown-latex ${modeClass}">${markdown.utils.escapeHtml(token.content)}</span>`;
+};
 markdown.renderer.rules.beacon_task_checkbox = (tokens, index) => {
   const checked = Boolean(tokens[index].meta?.checked);
   const label = checked ? 'Отмечено' : 'Не отмечено';
@@ -307,6 +477,91 @@ markdown.renderer.rules.beacon_alert_title = (tokens, index) => {
   const title = markdown.utils.escapeHtml(tokens[index].meta?.title || '');
   return `<p class="markdown-alert-title">${title}</p>\n`;
 };
+
+const LATEX_STYLE_PROPERTIES = new Set([
+  'background-color', 'border-bottom-width', 'border-color', 'border-left-width',
+  'border-right-width', 'border-right-style', 'border-style', 'border-top-width',
+  'border-width', 'bottom', 'color', 'height', 'left', 'margin', 'margin-left',
+  'margin-right', 'margin-top', 'min-width', 'padding-left', 'position',
+  'text-shadow', 'top', 'vertical-align', 'width',
+]);
+const LATEX_LENGTH_RE = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:em|px)?$/;
+const LATEX_COLOR_RE = /^(?:#[a-f0-9]{3,4}|#[a-f0-9]{6}|#[a-f0-9]{8}|[a-z]+)$/i;
+const LATEX_BORDER_STYLE_RE = /^(?:none|solid|dashed|dotted)$/;
+
+/** Оставить только числовые/layout-свойства, которые генерирует KaTeX. */
+function sanitizeLatexStyles(fragment) {
+  for (const element of fragment.querySelectorAll('*')) {
+    if (!element.hasAttribute('style')) continue;
+    const safeDeclarations = [];
+    for (const declaration of element.getAttribute('style').split(';')) {
+      const separator = declaration.indexOf(':');
+      if (separator < 0) continue;
+      const property = declaration.slice(0, separator).trim().toLowerCase();
+      const value = declaration.slice(separator + 1).trim();
+      if (!LATEX_STYLE_PROPERTIES.has(property) || !value) continue;
+
+      let valid = value.split(/\s+/).every((part) => LATEX_LENGTH_RE.test(part));
+      if (property === 'position') valid = value === 'relative';
+      else if (property.includes('color')) valid = LATEX_COLOR_RE.test(value);
+      else if (property.startsWith('border') && property.endsWith('style')) {
+        valid = LATEX_BORDER_STYLE_RE.test(value);
+      }
+      if (valid) safeDeclarations.push(`${property}:${value}`);
+    }
+    if (safeDeclarations.length) element.setAttribute('style', `${safeDeclarations.join(';')};`);
+    else element.removeAttribute('style');
+  }
+}
+
+/** Заменить безопасные placeholder'ы на отрендеренные и повторно очищенные формулы. */
+function renderLatexPlaceholders(root) {
+  const placeholders = Array.from(root.querySelectorAll('.markdown-latex'));
+  let processed = 0;
+
+  for (const placeholder of placeholders) {
+    processed += 1;
+    const source = placeholder.textContent || '';
+    const displayMode = placeholder.classList.contains('markdown-latex-block');
+    if (processed > MAX_LATEX_FORMULAS_PER_MESSAGE || source.length > MAX_LATEX_SOURCE_LENGTH) {
+      placeholder.classList.add('markdown-latex-error');
+      placeholder.setAttribute('title', 'Слишком много формул или формула слишком большая');
+      continue;
+    }
+
+    try {
+      const rendered = katex.renderToString(source, {
+        displayMode,
+        output: 'html',
+        throwOnError: true,
+        strict: 'ignore',
+        // Не разрешаем \href, \includegraphics и HTML-расширения:
+        // они могут создавать ссылки, изображения или произвольные атрибуты.
+        trust: () => { throw new Error('Untrusted LaTeX command'); },
+        maxSize: 100,
+        maxExpand: 100,
+      });
+      const formula = DOMPurify.sanitize(rendered, LATEX_SANITIZE_OPTIONS);
+      if (!formula || formula.nodeType !== Node.DOCUMENT_FRAGMENT_NODE || !formula.childNodes.length) {
+        throw new Error('Empty KaTeX output');
+      }
+      sanitizeLatexStyles(formula);
+      placeholder.textContent = '';
+      placeholder.append(formula);
+      placeholder.classList.add('markdown-latex-rendered');
+      // HTML-вывод KaTeX помечен aria-hidden, а aria-label даёт экранному
+      // читалке понятный текст формулы вместо набора отдельных символов.
+      placeholder.setAttribute('role', 'math');
+      placeholder.setAttribute('aria-label', source);
+    } catch (error) {
+      // Исходный TeX остаётся видимым, а остальное сообщение продолжает
+      // отрисовываться даже при ошибке в одной формуле.
+      placeholder.textContent = source;
+      placeholder.classList.add('markdown-latex-error');
+      placeholder.setAttribute('title', 'Не удалось отрисовать LaTeX-формулу');
+    }
+  }
+}
 
 /** Отфильтровать HTML-атрибуты, которые не нужны Markdown или footnote-плагину. */
 function filterSanitizedFragment(fragment, docId) {
@@ -489,7 +744,7 @@ function decorateMentions(root, onMention) {
         return NodeFilter.FILTER_REJECT;
       }
       MENTION_REGEX.lastIndex = 0;
-      if (node.parentElement?.closest('a, code, pre, button, input')) return NodeFilter.FILTER_REJECT;
+      if (node.parentElement?.closest('a, code, pre, button, input, .markdown-latex')) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     },
   });
@@ -579,6 +834,7 @@ export function renderMessageMarkdown(value, onMention) {
 
   try {
     filterSanitizedFragment(fragment, docId);
+    renderLatexPlaceholders(fragment);
   } catch (error) {
     body.textContent = source;
     return body;
