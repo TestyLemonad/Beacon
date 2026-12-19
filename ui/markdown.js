@@ -1,7 +1,7 @@
-import MarkdownIt from '../vendor/markdown-it-15.0.3.esm.min.js?v=26.12.18.03';
-import markdownItFootnote from '../vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.18.03';
-import DOMPurify from '../vendor/dompurify-3.5.0.es.js?v=26.12.18.03';
-import katex from '../vendor/katex-0.19.1/katex.esm.js?v=26.12.18.03';
+import MarkdownIt from '../vendor/markdown-it-15.0.3.esm.min.js?v=26.12.19.02';
+import markdownItFootnote from '../vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.19.02';
+import DOMPurify from '../vendor/dompurify-3.5.0.es.js?v=26.12.19.02';
+import katex from '../vendor/katex-0.19.1/katex.esm.js?v=26.12.19.02';
 
 /**
  * Рендер Markdown в сообщениях.
@@ -183,9 +183,9 @@ function markdownCodeSpanEnd(source, start) {
  * закрывающим делимитерами отменяет распознавание: иначе доллары внутри
  * `` `код` `` могли бы съесть часть сообщения.
  */
-function findLatexClosing(source, start, delimiter, allowNewline) {
+function findLatexClosing(source, start, delimiter, allowNewline, limit = source.length) {
   let cursor = start;
-  while (cursor < source.length) {
+  while (cursor < limit) {
     if (!allowNewline && (source[cursor] === '\n' || source[cursor] === '\r')) return -1;
     if (source[cursor] === '`') {
       if (markdownCodeSpanEnd(source, cursor) >= 0) return -1;
@@ -203,91 +203,250 @@ function findLatexClosing(source, start, delimiter, allowNewline) {
   return -1;
 }
 
+function markdownLineIndent(line) {
+  return (/^[ \t]*/.exec(line) || [''])[0].replace(/\t/g, '    ').length;
+}
+
+/** Проверить, что строка является продолжением списка, а не root display-блоком. */
+function isInsideMarkdownList(source, lineStart, start) {
+  const currentIndent = markdownLineIndent(source.slice(lineStart, start));
+  if (!currentIndent) return false;
+  const previousLines = source.slice(0, lineStart).split(/\r\n|\r|\n/);
+  for (let index = previousLines.length - 1; index >= 0; index -= 1) {
+    const line = previousLines[index];
+    if (!line.trim()) continue;
+    const indent = markdownLineIndent(line);
+    if (indent >= currentIndent) continue;
+    if (/^[ \t]*(?:[-+*]|\d{1,9}[.)])[ \t]+/.test(line)) return true;
+    // Обычный текст с меньшим отступом завершает список; выше него искать
+    // список уже не нужно, даже если там раньше был другой пункт.
+    if (!indent) return false;
+  }
+  return false;
+}
+
 /**
- * Inline-правило для $...$, $$...$$, \(...\) и \[...\].
- * Оно выполняется до escape-правила Markdown, поэтому TeX-делимитеры не теряют
- * обратный слэш, а обычные экранированные доллары продолжают работать.
+ * $$...$$ считается отдельным блоком только на отдельной строке вне списка
+ * или когда формула содержит перевод строки. В тексте, списке, ячейке таблицы
+ * и жирном фрагменте двойные доллары означают обычную inline-формулу.
  */
-function latexInlineRule(state, silent) {
-  const source = state.src;
-  const start = state.pos;
-  let delimiter;
-  let closing;
-  let displayMode = false;
-  let allowNewline = false;
+function isLatexDisplayDelimiter(source, start, contentEnd, delimiter) {
+  if (delimiter === '\\[') return true;
+  if (delimiter !== '$$') return false;
+  if (/[\r\n]/.test(source.slice(start + delimiter.length, contentEnd))) return true;
 
-  if (source.startsWith('$$', start)) {
-    delimiter = '$$';
-    closing = '$$';
-    displayMode = true;
-    allowNewline = true;
-  } else if (source[start] === '$') {
-    delimiter = '$';
-    closing = '$';
-  } else if (source.startsWith('\\(', start)) {
-    delimiter = '\\(';
-    closing = '\\)';
-  } else if (source.startsWith('\\[', start)) {
-    delimiter = '\\[';
-    closing = '\\]';
-    displayMode = true;
-    allowNewline = true;
-  } else {
-    return false;
+  const lineStart = Math.max(
+    source.lastIndexOf('\n', start - 1),
+    source.lastIndexOf('\r', start - 1),
+  ) + 1;
+  let lineEnd = source.length;
+  for (let cursor = contentEnd + delimiter.length; cursor < source.length; cursor += 1) {
+    if (source[cursor] === '\n' || source[cursor] === '\r') {
+      lineEnd = cursor;
+      break;
+    }
   }
+  const before = source.slice(lineStart, start);
+  const after = source.slice(contentEnd + delimiter.length, lineEnd);
+  if (!/^[ \t]*$/.test(before) || !/^[ \t]*$/.test(after)) return false;
+  if (/^(?: {4,}|\t)/.test(before) || isInsideMarkdownList(source, lineStart, start)) return false;
+  return true;
+}
 
-  const contentStart = start + delimiter.length;
-  if (delimiter === '$' && /\s/.test(source[contentStart] || '')) {
-    if (silent) return false;
-    state.pending += '$';
-    state.pos = contentStart;
-    return true;
+function markdownLineOffsets(source) {
+  const offsets = [0];
+  for (let cursor = 0; cursor < source.length; cursor += 1) {
+    if (source[cursor] === '\r' && source[cursor + 1] === '\n') cursor += 1;
+    if (source[cursor] === '\r' || source[cursor] === '\n') offsets.push(cursor + 1);
   }
-  const contentEnd = findLatexClosing(source, contentStart, closing, allowNewline);
-  const content = contentEnd >= 0 ? source.slice(contentStart, contentEnd) : '';
-  let valid = contentEnd >= 0 && Boolean(content.trim());
+  return offsets;
+}
 
-  // Не интерпретируем доллары в ценах как формулу: пробелы у границ и цифра
-  // сразу после закрывающего $ запрещены для одиночного inline-делимитера.
-  if (valid && delimiter === '$') {
-    valid = !/^\s|\s$/.test(content) && !/[0-9]/.test(source[contentEnd + 1] || '');
+/**
+ * Диапазоны block-level кода и raw HTML по токенам Markdown. Они нужны только
+ * для сообщений с indented code/fenced code/HTML; обычный текст не парсится дважды.
+ */
+function markdownProtectedRanges(source) {
+  const hasIndentedCode = /(?:^|[\r\n])[ \t]*(?:>[ \t]*)*(?: {4,}|\t)/.test(source);
+  const hasHtmlBlock = /(?:^|[\r\n])[ \t]*(?:(?:>|[-+*]|\d{1,9}[.)])[ \t]*)*</.test(source);
+  if (!hasIndentedCode && !/```|~~~/.test(source) && !hasHtmlBlock) return [];
+  const offsets = markdownLineOffsets(source);
+  const ranges = [];
+  for (const token of markdown.parse(source, {})) {
+    if (!token.map || !['code_block', 'fence', 'html_block'].includes(token.type)) continue;
+    const start = offsets[token.map[0]] ?? source.length;
+    const end = offsets[token.map[1]] ?? source.length;
+    if (end > start) ranges.push({ start, end });
   }
+  return ranges.sort((a, b) => a.start - b.start);
+}
 
-  if (!valid) {
-    if (delimiter === '$') {
-      if (silent) return false;
-      const numericPair = contentEnd >= 0
-        && (/\d/.test(content) || /[0-9]/.test(source[contentEnd + 1] || ''));
-      if (numericPair) {
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Заменить формулы на плейсхолдеры из букв и цифр до запуска Markdown.
+ * Так `*`, `_`, `|`, `<`, переводы строк и обратные слэши внутри TeX не
+ * попадают в разбор списков, таблиц, emphasis и HTML. Код не маскируем,
+ * а URL и атрибуты восстанавливаем отдельно после санитизации.
+ */
+function maskLatex(source, docId) {
+  let prefix = `BEACONLATEX${docId}X`;
+  while (source.includes(prefix)) prefix += 'X';
+  const formulas = [];
+  const protectedRanges = markdownProtectedRanges(source);
+  let protectedIndex = 0;
+  let result = '';
+  let copiedThrough = 0;
+  let cursor = 0;
+
+  while (cursor < source.length) {
+    while (protectedIndex < protectedRanges.length && protectedRanges[protectedIndex].end <= cursor) {
+      protectedIndex += 1;
+    }
+    if (protectedIndex < protectedRanges.length) {
+      const range = protectedRanges[protectedIndex];
+      if (cursor >= range.start && cursor < range.end) {
+        cursor = range.end;
+        protectedIndex += 1;
+        continue;
+      }
+    }
+    const protectedStart = protectedRanges[protectedIndex]?.start ?? source.length;
+    if (source[cursor] === '`') {
+      const codeEnd = markdownCodeSpanEnd(source, cursor);
+      if (codeEnd >= 0) {
+        cursor = codeEnd;
+        continue;
+      }
+    }
+
+    let delimiter = null;
+    let closing = null;
+    let allowNewline = false;
+    if (source[cursor] === '$' && !isEscapedDelimiter(source, cursor)) {
+      if (source.startsWith('$$', cursor)) {
+        delimiter = '$$';
+        closing = '$$';
+        allowNewline = true;
+      } else if (source[cursor + 1] !== '$') {
+        delimiter = '$';
+        closing = '$';
+      }
+    } else if (source[cursor] === '\\' && !isEscapedDelimiter(source, cursor)) {
+      if (source.startsWith('\\(', cursor)) {
+        delimiter = '\\(';
+        closing = '\\)';
+      } else if (source.startsWith('\\[', cursor)) {
+        delimiter = '\\[';
+        closing = '\\]';
+        allowNewline = true;
+      }
+    }
+    if (!delimiter) {
+      cursor += 1;
+      continue;
+    }
+
+    const contentStart = cursor + delimiter.length;
+    if (delimiter === '$' && /\s/.test(source[contentStart] || '')) {
+      cursor += 1;
+      continue;
+    }
+    const contentEnd = findLatexClosing(source, contentStart, closing, allowNewline, protectedStart);
+    const content = contentEnd >= 0 ? source.slice(contentStart, contentEnd) : '';
+    let valid = contentEnd >= 0 && Boolean(content.trim());
+
+    // Не интерпретируем доллары в ценах как формулу: пробелы у границ и цифра
+    // сразу после закрывающего $ запрещены для одиночного inline-делимитера.
+    if (valid && delimiter === '$') {
+      valid = !/^\s|\s$/.test(content) && !/[0-9]/.test(source[contentEnd + 1] || '');
+    }
+
+    if (!valid) {
+      if (delimiter === '$') {
+        const numericPair = contentEnd >= 0
+          && (/\d/.test(content) || /[0-9]/.test(source[contentEnd + 1] || ''));
         // Невалидную числовую пару вроде $5 and $6 не разбираем заново со
         // второго доллара: иначе он может захватить доллары из следующего
         // предложения. Обычный текст с долларами при этом не поглощается.
-        state.pending += source.slice(start, contentEnd + 1);
-        state.pos = contentEnd + 1;
+        cursor = numericPair ? contentEnd + 1 : cursor + 1;
+      } else if (delimiter === '$$') {
+        // Не даём второй $ в не закрытом $$ начать новую формулу.
+        cursor = contentStart;
       } else {
-        // Не закрытую формулу не мешаем последующим настоящим формулам.
-        state.pending += '$';
-        state.pos = contentStart;
+        cursor += 1;
       }
-      return true;
+      continue;
     }
-    // Не даём второй $ в не закрытом $$ начать новую формулу.
-    if (delimiter === '$$' && !silent) {
-      state.pending += '$$';
-      state.pos = contentStart;
-      return true;
-    }
-    return false;
+
+    const token = `${prefix}${formulas.length}END`;
+    formulas.push({
+      token,
+      content,
+      raw: source.slice(cursor, contentEnd + delimiter.length),
+      displayMode: isLatexDisplayDelimiter(source, cursor, contentEnd, delimiter),
+    });
+    result += source.slice(copiedThrough, cursor) + token;
+    copiedThrough = contentEnd + delimiter.length;
+    cursor = copiedThrough;
   }
 
-  if (!silent) {
-    const token = state.push('beacon_latex', 'span', 0);
-    token.content = content;
-    token.meta = { displayMode };
-    token.markup = delimiter;
+  return { source: result + source.slice(copiedThrough), formulas };
+}
+
+/** Вернуть плейсхолдеры в текстовые узлы и атрибуты очищенного Markdown-DOM. */
+function restoreLatexPlaceholders(root, formulas) {
+  if (!formulas.length) return;
+  const byToken = new Map(formulas.map((formula) => [formula.token, formula]));
+  const tokenPattern = new RegExp(formulas.map((formula) => escapeRegExp(formula.token)).join('|'), 'g');
+
+  // В href/src/alt/title и других атрибутах возвращаем исходный TeX текстом.
+  // Последующая filterSanitizedFragment() ещё раз проверит классы и атрибуты,
+  // а secureRenderedLinks() — URL уже после восстановления.
+  for (const element of root.querySelectorAll('*')) {
+    for (const attribute of element.attributes) {
+      const value = attribute.value;
+      tokenPattern.lastIndex = 0;
+      if (!tokenPattern.test(value)) continue;
+      tokenPattern.lastIndex = 0;
+      attribute.value = value.replace(tokenPattern, (token) => byToken.get(token)?.raw ?? token);
+    }
   }
-  state.pos = contentEnd + closing.length;
-  return true;
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) {
+    tokenPattern.lastIndex = 0;
+    if (tokenPattern.test(walker.currentNode.nodeValue || '')) nodes.push(walker.currentNode);
+  }
+
+  for (const node of nodes) {
+    const text = node.nodeValue || '';
+    const parts = [];
+    let cursor = 0;
+    let match;
+    tokenPattern.lastIndex = 0;
+    while ((match = tokenPattern.exec(text)) !== null) {
+      const formula = byToken.get(match[0]);
+      if (!formula) continue;
+      if (match.index > cursor) parts.push(document.createTextNode(text.slice(cursor, match.index)));
+      if (node.parentElement?.closest('pre, code')) {
+        // Indented code и raw <pre> не проходят inline-разбор Markdown.
+        // Возвращаем исходный TeX текстом, а не создаём KaTeX внутри кода.
+        parts.push(document.createTextNode(formula.raw));
+      } else {
+        const placeholder = document.createElement('span');
+        placeholder.className = `markdown-latex ${formula.displayMode ? 'markdown-latex-block' : 'markdown-latex-inline'}`;
+        placeholder.textContent = formula.content;
+        parts.push(placeholder);
+      }
+      cursor = match.index + match[0].length;
+    }
+    if (cursor < text.length) parts.push(document.createTextNode(text.slice(cursor)));
+    if (parts.length) node.replaceWith(...parts);
+  }
 }
 
 /** GitHub Alerts: [!NOTE], [!TIP], [!IMPORTANT], [!WARNING], [!CAUTION]. */
@@ -429,7 +588,6 @@ const markdown = new MarkdownIt({
   xhtmlOut: false,
 });
 markdown.use(markdownItFootnote);
-markdown.inline.ruler.before('escape', 'beacon_latex', latexInlineRule);
 
 // Сохраняем прежнюю авто-ссылку для www.example.com, но сразу переводим её
 // на HTTPS. linkify-it по умолчанию автоматически распознаёт только схемы.
@@ -449,13 +607,6 @@ markdown.linkify.add('www.', {
 // схемы до генерации HTML. Отдельно проверяем src картинок после разбора.
 markdown.validateLink = (url) => Boolean(safeMarkdownUrl(url));
 markdown.core.ruler.after('inline', 'beacon_gfm_enhancements', enhanceGfmTokens);
-markdown.renderer.rules.beacon_latex = (tokens, index) => {
-  const token = tokens[index];
-  const modeClass = token.meta?.displayMode ? 'markdown-latex-block' : 'markdown-latex-inline';
-  // Сначала оставляем исходный TeX в безопасном span. KaTeX-HTML создаётся
-  // только после DOMPurify, чтобы обычный raw HTML не получил style/SVG.
-  return `<span class="markdown-latex ${modeClass}">${markdown.utils.escapeHtml(token.content)}</span>`;
-};
 markdown.renderer.rules.beacon_task_checkbox = (tokens, index) => {
   const checked = Boolean(tokens[index].meta?.checked);
   const label = checked ? 'Отмечено' : 'Не отмечено';
@@ -817,9 +968,11 @@ export function renderMessageMarkdown(value, onMention) {
 
   let fragment;
   let docId;
+  let masked;
   try {
     docId = `m${++markdownRenderSequence}`;
-    const rendered = markdown.render(source, { docId });
+    masked = maskLatex(source, docId);
+    const rendered = markdown.render(masked.source, { docId });
     fragment = DOMPurify.sanitize(rendered, SANITIZE_OPTIONS);
   } catch (error) {
     // При ошибке парсера/DOMPurify показываем исходный текст, а не HTML.
@@ -833,6 +986,7 @@ export function renderMessageMarkdown(value, onMention) {
   }
 
   try {
+    restoreLatexPlaceholders(fragment, masked.formulas);
     filterSanitizedFragment(fragment, docId);
     renderLatexPlaceholders(fragment);
   } catch (error) {

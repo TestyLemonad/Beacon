@@ -1135,14 +1135,10 @@ textarea:-webkit-autofill {
 }
 /* LaTeX-формулы: стили KaTeX загружаются локально, overflow не ломает bubble. */
 .markdown-body .markdown-latex {
+  --latex-scroll-cover: var(--bg-elevated);
   display: inline-block;
   max-width: 100%;
   vertical-align: middle;
-}
-.markdown-body .markdown-latex-block {
-  --latex-scroll-cover: var(--bg-elevated);
-  display: block;
-  margin: 0.55em 0;
   overflow-x: auto;
   overflow-y: hidden;
   /* Маска local скрывает тень в конце прокрутки, а тень scroll остаётся
@@ -1156,36 +1152,40 @@ textarea:-webkit-autofill {
   scrollbar-width: none;
   -ms-overflow-style: none;
   overscroll-behavior-x: contain;
-  text-align: center;
   -webkit-overflow-scrolling: touch;
 }
-.message.own .markdown-body .markdown-latex-block {
+.markdown-body .markdown-latex-block {
+  display: block;
+  margin: 0.55em 0;
+  text-align: center;
+}
+.message.own .markdown-body .markdown-latex {
   --latex-scroll-cover: var(--accent);
 }
-.markdown-body .markdown-latex-block::-webkit-scrollbar {
+.markdown-body .markdown-latex::-webkit-scrollbar {
   display: none;
 }
 /* На десктопе нужен привычный способ прокрутки мышью: оставляем тонкую
    полосу, а на touch-устройствах она остаётся скрытой базовыми правилами. */
 @media (hover: hover) and (pointer: fine) {
-  .markdown-body .markdown-latex-block {
+  .markdown-body .markdown-latex {
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;
     -ms-overflow-style: auto;
   }
-  .markdown-body .markdown-latex-block::-webkit-scrollbar {
+  .markdown-body .markdown-latex::-webkit-scrollbar {
     display: block;
     width: 6px;
     height: 6px;
   }
-  .markdown-body .markdown-latex-block::-webkit-scrollbar-track {
+  .markdown-body .markdown-latex::-webkit-scrollbar-track {
     background: transparent;
   }
-  .markdown-body .markdown-latex-block::-webkit-scrollbar-thumb {
+  .markdown-body .markdown-latex::-webkit-scrollbar-thumb {
     border-radius: 999px;
     background: var(--border-strong);
   }
-  .markdown-body .markdown-latex-block::-webkit-scrollbar-thumb:hover {
+  .markdown-body .markdown-latex::-webkit-scrollbar-thumb:hover {
     background: var(--text-muted);
   }
 }
