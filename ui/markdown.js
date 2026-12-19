@@ -1,7 +1,7 @@
-import MarkdownIt from '../vendor/markdown-it-15.0.3.esm.min.js?v=26.12.19.02';
-import markdownItFootnote from '../vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.19.02';
-import DOMPurify from '../vendor/dompurify-3.5.0.es.js?v=26.12.19.02';
-import katex from '../vendor/katex-0.19.1/katex.esm.js?v=26.12.19.02';
+import MarkdownIt from '../vendor/markdown-it-15.0.3.esm.min.js?v=26.12.19.03';
+import markdownItFootnote from '../vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.19.03';
+import DOMPurify from '../vendor/dompurify-3.5.0.es.js?v=26.12.19.03';
+import katex from '../vendor/katex-0.19.1/katex.esm.js?v=26.12.19.03';
 
 /**
  * Рендер Markdown в сообщениях.
@@ -60,7 +60,9 @@ const LATEX_SANITIZE_OPTIONS = {
 };
 
 const MAX_LATEX_SOURCE_LENGTH = 2000;
-const MAX_LATEX_FORMULAS_PER_MESSAGE = 20;
+// Общего числа формул не ограничиваем: длинные учебные сообщения содержат
+// десятки формул, а защита каждой формулы остаётся в MAX_LATEX_SOURCE_LENGTH
+// и в параметрах KaTeX maxSize/maxExpand.
 
 const MENTION_REGEX = /[@#][A-Za-z0-9_А-Яа-яЁё]{2,32}/g;
 // Верхняя граница числа картинок в одном сообщении (см. app_config в базе).
@@ -668,15 +670,13 @@ function sanitizeLatexStyles(fragment) {
 /** Заменить безопасные placeholder'ы на отрендеренные и повторно очищенные формулы. */
 function renderLatexPlaceholders(root) {
   const placeholders = Array.from(root.querySelectorAll('.markdown-latex'));
-  let processed = 0;
 
   for (const placeholder of placeholders) {
-    processed += 1;
     const source = placeholder.textContent || '';
     const displayMode = placeholder.classList.contains('markdown-latex-block');
-    if (processed > MAX_LATEX_FORMULAS_PER_MESSAGE || source.length > MAX_LATEX_SOURCE_LENGTH) {
+    if (source.length > MAX_LATEX_SOURCE_LENGTH) {
       placeholder.classList.add('markdown-latex-error');
-      placeholder.setAttribute('title', 'Слишком много формул или формула слишком большая');
+      placeholder.setAttribute('title', 'Формула слишком большая');
       continue;
     }
 
