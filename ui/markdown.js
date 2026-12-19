@@ -1,7 +1,7 @@
-import MarkdownIt from '../vendor/markdown-it-15.0.3.esm.min.js?v=26.12.19.01';
-import markdownItFootnote from '../vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.19.01';
-import DOMPurify from '../vendor/dompurify-3.5.0.es.js?v=26.12.19.01';
-import katex from '../vendor/katex-0.19.1/katex.esm.js?v=26.12.19.01';
+import MarkdownIt from '../vendor/markdown-it-15.0.3.esm.min.js?v=26.12.19.02';
+import markdownItFootnote from '../vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.19.02';
+import DOMPurify from '../vendor/dompurify-3.5.0.es.js?v=26.12.19.02';
+import katex from '../vendor/katex-0.19.1/katex.esm.js?v=26.12.19.02';
 
 /**
  * Рендер Markdown в сообщениях.
@@ -253,85 +253,6 @@ function isLatexDisplayDelimiter(source, start, contentEnd, delimiter) {
   return true;
 }
 
-/** Не искать формулы внутри raw HTML-тега или autolink. */
-function markdownHtmlTagEnd(source, start) {
-  if (source[start] !== '<' || !/[A-Za-z!/?]/.test(source[start + 1] || '')) return -1;
-  let quote = null;
-  for (let cursor = start + 1; cursor < source.length; cursor += 1) {
-    const character = source[cursor];
-    if (character === '\n' || character === '\r') return -1;
-    if (quote) {
-      if (character === quote) quote = null;
-      continue;
-    }
-    if (character === '"' || character === "'") {
-      quote = character;
-      continue;
-    }
-    if (character === '>') return cursor + 1;
-  }
-  return -1;
-}
-
-/** Не искать формулы в destination/title inline-ссылки. */
-function markdownLinkDestinationEnd(source, start) {
-  if (source[start] !== ']' || source[start + 1] !== '(') return -1;
-  let depth = 0;
-  let quote = null;
-  for (let cursor = start + 2; cursor < source.length; cursor += 1) {
-    const character = source[cursor];
-    if (character === '\\') {
-      cursor += 1;
-      continue;
-    }
-    if (quote) {
-      if (character === quote) quote = null;
-      continue;
-    }
-    if (character === '"' || character === "'") {
-      quote = character;
-      continue;
-    }
-    if (character === '(') depth += 1;
-    if (character === ')') {
-      if (depth === 0) return cursor + 1;
-      depth -= 1;
-    }
-    if (character === '\n' || character === '\r') return -1;
-  }
-  return -1;
-}
-
-/** Не маскировать alt и destination Markdown-изображения. */
-function markdownImageEnd(source, start) {
-  if (source[start] !== '!' || source[start + 1] !== '[') return -1;
-  let depth = 0;
-  for (let cursor = start + 2; cursor < source.length; cursor += 1) {
-    const character = source[cursor];
-    if (character === '\\') {
-      cursor += 1;
-      continue;
-    }
-    if (character === '[') depth += 1;
-    if (character !== ']') continue;
-    if (depth) {
-      depth -= 1;
-      continue;
-    }
-    const destinationEnd = markdownLinkDestinationEnd(source, cursor);
-    return destinationEnd >= 0 ? destinationEnd : cursor + 1;
-  }
-  return -1;
-}
-
-/** Reference-определение целиком принадлежит Markdown, а не тексту сообщения. */
-function markdownReferenceDefinitionEnd(source, start) {
-  if (start !== 0 && source[start - 1] !== '\n' && source[start - 1] !== '\r') return -1;
-  let lineEnd = start;
-  while (lineEnd < source.length && source[lineEnd] !== '\n' && source[lineEnd] !== '\r') lineEnd += 1;
-  return /^ {0,3}\[[^\]]+\]:/.test(source.slice(start, lineEnd)) ? lineEnd : -1;
-}
-
 function markdownLineOffsets(source) {
   const offsets = [0];
   for (let cursor = 0; cursor < source.length; cursor += 1) {
@@ -367,7 +288,8 @@ function escapeRegExp(value) {
 /**
  * Заменить формулы на плейсхолдеры из букв и цифр до запуска Markdown.
  * Так `*`, `_`, `|`, `<`, переводы строк и обратные слэши внутри TeX не
- * попадают в разбор списков, таблиц, emphasis и HTML. Код и URL не маскируем.
+ * попадают в разбор списков, таблиц, emphasis и HTML. Код не маскируем,
+ * а URL и атрибуты восстанавливаем отдельно после санитизации.
  */
 function maskLatex(source, docId) {
   let prefix = `BEACONLATEX${docId}X`;
@@ -392,32 +314,12 @@ function maskLatex(source, docId) {
       }
     }
     const protectedStart = protectedRanges[protectedIndex]?.start ?? source.length;
-    const imageEnd = markdownImageEnd(source, cursor);
-    if (imageEnd >= 0) {
-      cursor = imageEnd;
-      continue;
-    }
-    const referenceEnd = markdownReferenceDefinitionEnd(source, cursor);
-    if (referenceEnd >= 0) {
-      cursor = referenceEnd;
-      continue;
-    }
     if (source[cursor] === '`') {
       const codeEnd = markdownCodeSpanEnd(source, cursor);
       if (codeEnd >= 0) {
         cursor = codeEnd;
         continue;
       }
-    }
-    const htmlEnd = markdownHtmlTagEnd(source, cursor);
-    if (htmlEnd >= 0) {
-      cursor = htmlEnd;
-      continue;
-    }
-    const linkEnd = markdownLinkDestinationEnd(source, cursor);
-    if (linkEnd >= 0) {
-      cursor = linkEnd;
-      continue;
     }
 
     let delimiter = null;
@@ -494,11 +396,25 @@ function maskLatex(source, docId) {
   return { source: result + source.slice(copiedThrough), formulas };
 }
 
-/** Вернуть плейсхолдеры в текстовые узлы уже очищенного Markdown-DOM. */
+/** Вернуть плейсхолдеры в текстовые узлы и атрибуты очищенного Markdown-DOM. */
 function restoreLatexPlaceholders(root, formulas) {
   if (!formulas.length) return;
   const byToken = new Map(formulas.map((formula) => [formula.token, formula]));
   const tokenPattern = new RegExp(formulas.map((formula) => escapeRegExp(formula.token)).join('|'), 'g');
+
+  // В href/src/alt/title и других атрибутах возвращаем исходный TeX текстом.
+  // Последующая filterSanitizedFragment() ещё раз проверит классы и атрибуты,
+  // а secureRenderedLinks() — URL уже после восстановления.
+  for (const element of root.querySelectorAll('*')) {
+    for (const attribute of element.attributes) {
+      const value = attribute.value;
+      tokenPattern.lastIndex = 0;
+      if (!tokenPattern.test(value)) continue;
+      tokenPattern.lastIndex = 0;
+      attribute.value = value.replace(tokenPattern, (token) => byToken.get(token)?.raw ?? token);
+    }
+  }
+
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = [];
   while (walker.nextNode()) {
@@ -1070,8 +986,8 @@ export function renderMessageMarkdown(value, onMention) {
   }
 
   try {
-    filterSanitizedFragment(fragment, docId);
     restoreLatexPlaceholders(fragment, masked.formulas);
+    filterSanitizedFragment(fragment, docId);
     renderLatexPlaceholders(fragment);
   } catch (error) {
     body.textContent = source;
