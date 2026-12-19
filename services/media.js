@@ -1,6 +1,6 @@
-import { auth } from '../firebase-config.js?v=26.12.18.03';
-import { apiUrl } from '../push-config.js?v=26.12.18.03';
-import { storageBaseUrls, MAX_ATTACHMENT_SIZE, MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.18.03';
+import { auth } from '../firebase-config.js?v=26.12.19.01';
+import { apiUrl } from '../push-config.js?v=26.12.19.01';
+import { storageBaseUrls, MAX_ATTACHMENT_SIZE, MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.19.01';
 
 let cachedPolicy = null;
 let cachedPolicyAt = 0;
