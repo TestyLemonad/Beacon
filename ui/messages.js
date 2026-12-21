@@ -1,16 +1,19 @@
-import * as Chat from '../services/chat.js?v=26.12.19.03';
-import * as Media from '../services/media.js?v=26.12.19.03';
-import * as Emoji from '../emoji.js?v=26.12.19.03';
-import { getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.19.03';
-import { buildUnreadDivider, computeUnreadDivider, isChatPanelVisible, renderPinBar, selectChat } from './chat-view.js?v=26.12.19.03';
-import { dom } from './dom.js?v=26.12.19.03';
-import { openCommentsModal } from './extras.js?v=26.12.19.03';
-import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.19.03';
-import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.19.03';
-import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.19.03';
-import { state } from './state.js?v=26.12.19.03';
-import { renderMessageMarkdown } from './markdown.js?v=26.12.19.03';
-import { bindBackdropClose, createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.19.03';
+import * as Chat from '../services/chat.js?v=26.12.21.01';
+import * as Media from '../services/media.js?v=26.12.21.01';
+import { forgetMedia, keepMediaOffline, playableUrl } from '../services/app-worker.js?v=26.12.21.01';
+import { connectionState } from '../services/connection.js?v=26.12.21.01';
+import * as Emoji from '../emoji.js?v=26.12.21.01';
+import { getChatMeta, scheduleChatListRender } from './chat-list.js?v=26.12.21.01';
+import { buildUnreadDivider, computeUnreadDivider, isChatPanelVisible, renderPinBar, selectChat } from './chat-view.js?v=26.12.21.01';
+import { requireConnection } from './connection-bar.js?v=26.12.21.01';
+import { dom } from './dom.js?v=26.12.21.01';
+import { openCommentsModal } from './extras.js?v=26.12.21.01';
+import { openMsgMenu, openReactionPicker, toggleReaction } from './message-menu.js?v=26.12.21.01';
+import { applyUserStatus, createIcon, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.21.01';
+import { openDeepLinkUsername, openGlobalSearch } from './search.js?v=26.12.21.01';
+import { state } from './state.js?v=26.12.21.01';
+import { renderMessageMarkdown } from './markdown.js?v=26.12.21.01';
+import { bindBackdropClose, createEl, formatDayLabel, formatTime, toast } from './utils.js?v=26.12.21.01';
 
 /**
  * Лента сообщений: рендер, устойчивый скролл, прочтение, опросы, просмотры
@@ -90,6 +93,7 @@ function messageRenderSignature(message, chat, showSender) {
     showSender ? getSenderName(message.sender) : '',
     senderStatus ? JSON.stringify(senderStatus) : '',
     chat?.pinned?.[message.id] ? '1' : '0',
+    Chat.isMessageWaiting(message.id) ? 'wait' : '',
     message.replyTo ? getSenderName(message.replyTo.sender) : '',
   ];
   if (message.poll) {
@@ -333,13 +337,19 @@ function focusMessageElement(msgId, { instant = false, flash = true } = {}) {
 function applyPendingScrollTarget(container, dividerEl) {
   const target = scrollState.pendingTarget;
   if (!target || !isMessagesLayoutReady()) return false;
-  scrollState.pendingTarget = null;
-  state.dividerScrollPending = false;
+  // Копия с устройства короче настоящей истории: цель понадобится ещё раз, когда та придёт.
+  if (!state.messagesFromCache) {
+    scrollState.pendingTarget = null;
+    state.dividerScrollPending = false;
+  }
 
   if (target.type === 'message') {
     const ok = focusMessageElement(target.msgId, { instant: true, flash: target.flash !== false });
-    if (ok) return true;
-    toast('Сообщение не подгружено в историю — оно выше загруженных');
+    if (ok) {
+      target.flash = false; // второй раз не подсвечиваем
+      return true;
+    }
+    if (!state.messagesFromCache) toast('Сообщение не подгружено в историю — оно выше загруженных');
   }
 
   if (target.type === 'divider' && dividerEl) {
@@ -647,6 +657,8 @@ export function flushPendingPersistence(chatId = state.activeChatId) {
 export function evaluateReadProgress({ immediate = false } = {}) {
   const chatId = state.activeChatId;
   if (!chatId || !state.user || !state.readsLoaded || !state.messagesLoaded) return;
+  // Копия с устройства могла отстать: отметка по ней затёрла бы более новую с другого устройства.
+  if (state.messagesFromCache) return;
   if (!isChatPanelVisible()) return;
   const container = dom.messages;
   if (!container || container.clientHeight <= 0) return;
@@ -861,6 +873,15 @@ export function initMessagesScroll() {
   });
 }
 
+/** Почему лента пуста: сообщений нет, они скрыты, загружаются или не сохранены на устройстве. */
+function emptyFeedText() {
+  if (state.messages.length) return 'Сообщения скрыты';
+  if (state.messagesLoaded) return 'В этом чате пока нет сообщений';
+  return connectionState() === 'offline'
+    ? 'Этот чат ещё не сохранён на устройстве. Сообщения появятся, когда вернётся сеть.'
+    : 'Загружаем сообщения…';
+}
+
 /** Перерисовать область сообщений активного чата. */
 export function renderMessages() {
   const chat = state.chats.get(state.activeChatId) || null;
@@ -912,10 +933,9 @@ export function renderMessages() {
   let dividerEl = null;
 
   if (!visible.length) {
-    const text = state.messages.length
-      ? 'Сообщения скрыты'
-      : 'В этом чате пока нет сообщений';
-    pushNode('empty', text, () => createEl('p', 'messages-empty', text));
+    const text = emptyFeedText();
+    const className = state.messagesLoaded ? 'messages-empty' : 'messages-empty is-loading';
+    pushNode('empty', text, () => createEl('p', className, text));
   } else {
     let lastDay = null;
 
@@ -1209,7 +1229,7 @@ function buildPollBlock(message) {
 
 /** Проголосовать или отозвать голос в опросе. */
 async function handlePollVote(message, optionId) {
-  if (!state.activeChatId || !state.user) return;
+  if (!state.activeChatId || !state.user || !requireConnection()) return;
   const multiple = Boolean(message.poll?.multiple);
   try {
     await Chat.votePoll(state.activeChatId, message.id, state.user.uid, optionId, multiple);
@@ -1302,8 +1322,12 @@ function buildMessageElement(message, showSender) {
   if (chat?.pinned?.[message.id]) meta.append(createIcon('pin', 'bubble-pin'));
   if (message.editedAt) meta.append(createEl('span', 'bubble-edited', 'изм.'));
 
-  // Галочки прочтения в личных чатах — у своих сообщений (идея 6).
-  if (own && chat?.type === 'private') {
+  // Часы — сообщение ещё не ушло на сервер, галочки прочтения (идея 6) — уже ушло.
+  if (Chat.isMessageWaiting(message.id)) {
+    const clock = createIcon('clock', 'bubble-ticks');
+    clock.title = 'Ждёт отправки: не закрывайте приложение, пока не вернётся связь';
+    meta.append(clock);
+  } else if (own && chat?.type === 'private') {
     const read = Number(message.timestamp) <= state.peerReadTs;
     const ticks = createIcon(read ? 'checks' : 'check', 'bubble-ticks');
     if (read) ticks.classList.add('read');
@@ -1706,12 +1730,12 @@ function formatMediaTime(seconds) {
 }
 
 /** Собрать собственный аудио- или видеоплеер для вложения сообщения. */
-function buildCustomMediaPlayer(kind, url, name, { compact = false } = {}) {
+function buildCustomMediaPlayer(kind, url, name, { compact = false, size = 0 } = {}) {
   const isVideo = kind === 'video';
   const root = createEl('div', `custom-media-player ${isVideo ? 'custom-video-player' : 'custom-audio-player'}${compact ? ' is-compact' : ''}`);
   const media = document.createElement(isVideo ? 'video' : 'audio');
   media.preload = 'metadata';
-  media.src = url;
+  playableUrl(url).then((src) => { media.src = src; });
   if (isVideo) {
     media.playsInline = true;
     media.setAttribute('aria-label', name || 'Видеозапись');
@@ -1835,10 +1859,12 @@ function buildCustomMediaPlayer(kind, url, name, { compact = false } = {}) {
   media.addEventListener('durationchange', updateProgress);
   media.addEventListener('loadedmetadata', () => { updateProgress(); reconcileScrollOnResize(); });
   media.addEventListener('play', updatePlayback);
+  media.addEventListener('play', () => keepMediaOffline(url, size), { once: true });
   media.addEventListener('pause', updatePlayback);
   media.addEventListener('ended', updatePlayback);
   media.addEventListener('volumechange', updateVolume);
   media.addEventListener('error', () => {
+    forgetMedia(url);
     root.classList.add('has-error');
     reconcileScrollOnResize();
   }, { once: true });
@@ -1860,7 +1886,7 @@ function buildAlbumTile(attachment, index, list) {
 
   if (mime.startsWith('video/')) {
     const box = createEl('div', 'bubble-album-tile is-video');
-    box.append(buildCustomMediaPlayer('video', url, name, { compact: true }));
+    box.append(buildCustomMediaPlayer('video', url, name, { compact: true, size: attachment.size }));
     box.append(createEl('span', 'bubble-album-more hidden'));
     return box;
   }
@@ -1879,7 +1905,7 @@ function buildAlbumTile(attachment, index, list) {
     reconcileScrollOnResize();
   };
   img.addEventListener('load', done, { once: true });
-  img.addEventListener('error', done, { once: true });
+  img.addEventListener('error', () => { forgetMedia(url); done(); }, { once: true });
   if (img.complete) btn.classList.remove('is-loading');
   btn.append(img);
   btn.append(createEl('span', 'bubble-album-more hidden'));
@@ -1919,7 +1945,7 @@ function buildSingleAttachment(attachment) {
       reconcileScrollOnResize();
     };
     img.addEventListener('load', done, { once: true });
-    img.addEventListener('error', done, { once: true });
+    img.addEventListener('error', () => { forgetMedia(url); done(); }, { once: true });
     if (img.complete) btn.classList.remove('is-loading');
     btn.append(img);
     btn.addEventListener('click', (event) => {
@@ -1933,7 +1959,7 @@ function buildSingleAttachment(attachment) {
 
   if (mime.startsWith('audio/')) {
     const box = createEl('div', 'attachment-audio');
-    const player = buildCustomMediaPlayer('audio', url, name);
+    const player = buildCustomMediaPlayer('audio', url, name, { size: attachment.size });
     const meta = createEl('div', 'attachment-media-meta', sizeLabel);
     box.append(player, meta);
     wrap.append(box);
@@ -1942,7 +1968,7 @@ function buildSingleAttachment(attachment) {
 
   if (mime.startsWith('video/')) {
     const box = createEl('div', 'attachment-video');
-    const player = buildCustomMediaPlayer('video', url, name);
+    const player = buildCustomMediaPlayer('video', url, name, { size: attachment.size });
     const meta = createEl('div', 'attachment-media-meta', `${name} · ${sizeLabel}`);
     box.append(player, meta);
     wrap.append(box);

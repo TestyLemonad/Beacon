@@ -1,14 +1,14 @@
-import * as Chat from '../services/chat.js?v=26.12.19.03';
-import * as Emoji from '../emoji.js?v=26.12.19.03';
-import { archivedChats, openChatCtxMenu } from './chat-list-menu.js?v=26.12.19.03';
-import { isChatPanelVisible, selectChat } from './chat-view.js?v=26.12.19.03';
-import { dom } from './dom.js?v=26.12.19.03';
-import { syncMessageList } from './messages.js?v=26.12.19.03';
-import { chatMuteInfo, isChatMuted } from './notifications.js?v=26.12.19.03';
-import { closePrefsModal } from './prefs.js?v=26.12.19.03';
-import { CHAT_TYPE_ICONS, applyChatAvatar, buildNameWithStatus, chatItemStatus, chatStatusFor, createIcon, getChatPreview, getChatStatus, getChatTitle, getPrivatePeerUid, hydrateUsers } from './profile-view.js?v=26.12.19.03';
-import { DEV_CHANNEL_ID, state } from './state.js?v=26.12.19.03';
-import { bindBackdropClose, createEl, formatListTime, toast } from './utils.js?v=26.12.19.03';
+import * as Chat from '../services/chat.js?v=26.12.21.01';
+import * as Emoji from '../emoji.js?v=26.12.21.01';
+import { archivedChats, openChatCtxMenu } from './chat-list-menu.js?v=26.12.21.01';
+import { isChatPanelVisible, selectChat } from './chat-view.js?v=26.12.21.01';
+import { dom } from './dom.js?v=26.12.21.01';
+import { syncMessageList } from './messages.js?v=26.12.21.01';
+import { chatMuteInfo, isChatMuted } from './notifications.js?v=26.12.21.01';
+import { closePrefsModal } from './prefs.js?v=26.12.21.01';
+import { CHAT_TYPE_ICONS, applyChatAvatar, buildNameWithStatus, chatItemStatus, chatStatusFor, createIcon, getChatPreview, getChatStatus, getChatTitle, getPrivatePeerUid, hydrateUsers } from './profile-view.js?v=26.12.21.01';
+import { DEV_CHANNEL_ID, state } from './state.js?v=26.12.21.01';
+import { bindBackdropClose, createEl, formatListTime, toast } from './utils.js?v=26.12.21.01';
 
 /**
  * Список чатов, архив и промо-канал @dev
@@ -108,6 +108,7 @@ function ensureUnreadCount(item, chatId, chat) {
   if (
     chatId === state.activeChatId
     && state.messagesLoaded
+    && !state.messagesFromCache // в копии новых сообщений ещё нет
     && state.messages.length
     && (Number(state.messages[0].timestamp) || 0) <= mineRead
   ) {

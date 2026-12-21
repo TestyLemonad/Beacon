@@ -1,10 +1,11 @@
-import * as Chat from '../services/chat.js?v=26.12.19.03';
-import * as Emoji from '../emoji.js?v=26.12.19.03';
-import { dom } from './dom.js?v=26.12.19.03';
-import { buildMessageText, flashMessage, scrollMessagesToBottom } from './messages.js?v=26.12.19.03';
-import { adminRightsOn, applyProfileAvatar, applyUserStatus, createIcon, getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.19.03';
-import { state } from './state.js?v=26.12.19.03';
-import { bindBackdropClose, createEl, formatListTime, plural, pluralViews, toast } from './utils.js?v=26.12.19.03';
+import * as Chat from '../services/chat.js?v=26.12.21.01';
+import * as Emoji from '../emoji.js?v=26.12.21.01';
+import { requireConnection } from './connection-bar.js?v=26.12.21.01';
+import { dom } from './dom.js?v=26.12.21.01';
+import { buildMessageText, flashMessage, scrollMessagesToBottom } from './messages.js?v=26.12.21.01';
+import { adminRightsOn, applyProfileAvatar, applyUserStatus, createIcon, getChatTitle, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.21.01';
+import { state } from './state.js?v=26.12.21.01';
+import { bindBackdropClose, createEl, formatListTime, plural, pluralViews, toast } from './utils.js?v=26.12.21.01';
 
 /**
  * Опросы, комментарии к постам и статистика канала
@@ -92,6 +93,8 @@ async function handlePollSubmit(event) {
     dom.pollError.classList.remove('hidden');
     return;
   }
+
+  if (!requireConnection()) return;
 
   dom.pollSubmit.disabled = true;
   try {
@@ -376,7 +379,7 @@ export function initExtras() {
     const post = state.commentsPost;
     if (!post || !state.user) return;
     const text = dom.commentsInput.value.trim();
-    if (!text) return;
+    if (!text || !requireConnection()) return;
 
     dom.commentsInput.value = '';
     try {

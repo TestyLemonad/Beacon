@@ -1,16 +1,18 @@
-import * as Chat from '../services/chat.js?v=26.12.19.03';
-import * as Emoji from '../emoji.js?v=26.12.19.03';
-import { renderBlockedList } from './access.js?v=26.12.19.03';
-import { renderArchiveList, renderChatList } from './chat-list.js?v=26.12.19.03';
-import { renderChatMenu } from './chat-menu.js?v=26.12.19.03';
-import { renderSettingsAdmins, renderSettingsMembers, settingsChatId } from './chat-settings.js?v=26.12.19.03';
-import { renderMainPanel } from './chat-view.js?v=26.12.19.03';
-import { dom } from './dom.js?v=26.12.19.03';
-import { renderComments } from './extras.js?v=26.12.19.03';
-import { openForwardModal } from './message-menu.js?v=26.12.19.03';
-import { renderSearchResults } from './search.js?v=26.12.19.03';
-import { state } from './state.js?v=26.12.19.03';
-import { avatarColor, createEl, formatLastSeen, plural } from './utils.js?v=26.12.19.03';
+import * as Chat from '../services/chat.js?v=26.12.21.01';
+import { isConnected } from '../services/connection.js?v=26.12.21.01';
+import * as OfflineCache from '../services/offline-cache.js?v=26.12.21.01';
+import * as Emoji from '../emoji.js?v=26.12.21.01';
+import { renderBlockedList } from './access.js?v=26.12.21.01';
+import { renderArchiveList, renderChatList } from './chat-list.js?v=26.12.21.01';
+import { renderChatMenu } from './chat-menu.js?v=26.12.21.01';
+import { renderSettingsAdmins, renderSettingsMembers, settingsChatId } from './chat-settings.js?v=26.12.21.01';
+import { renderMainPanel } from './chat-view.js?v=26.12.21.01';
+import { dom } from './dom.js?v=26.12.21.01';
+import { renderComments } from './extras.js?v=26.12.21.01';
+import { openForwardModal } from './message-menu.js?v=26.12.21.01';
+import { renderSearchResults } from './search.js?v=26.12.21.01';
+import { state } from './state.js?v=26.12.21.01';
+import { avatarColor, createEl, formatLastSeen, plural } from './utils.js?v=26.12.21.01';
 
 /**
  * Профили, аватарки, статусы и шапка чата
@@ -239,6 +241,8 @@ export const CHAT_TYPE_ICONS = {
 
 /** Векторные иконки интерфейса (24×24, штрих — currentColor). */
 const ICONS = {
+  clock:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>',
   check:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6.5 9.5 17 4 11.5"/></svg>',
   checks:
@@ -348,7 +352,8 @@ export function getPeerPresenceInfo(chat) {
   }
 
   const presence = state.presence.get(peerUid) || null;
-  if (presence?.online) return { text: 'в сети', className: 'status-online' };
+  // Без связи «в сети» могло устареть: показываем, когда собеседника видели.
+  if (presence?.online && isConnected()) return { text: 'в сети', className: 'status-online' };
   if ((state.peerSettings?.lastSeenPrivacy || 'all') === 'nobody') {
     return { text: handle, className: '' };
   }
@@ -429,6 +434,7 @@ export function watchUserProfiles(uids) {
       const nextKey = profileSnapshotKey(profile);
       if (nextKey === previousKey) return;
       previousKey = nextKey;
+      OfflineCache.saveProfile(uid, profile);
 
       if (uid === state.user?.uid) {
         state.profile = profile;

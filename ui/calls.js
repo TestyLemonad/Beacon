@@ -5,12 +5,13 @@
  * services/calls.js и Realtime Database. Здесь только UI и медиапотоки:
  * окно входящего вызова, окно разговора, звуковые сигналы и управление.
  */
-import * as Calls from '../services/calls.js?v=26.12.19.03';
-import * as Chat from '../services/chat.js?v=26.12.19.03';
-import { dom } from './dom.js?v=26.12.19.03';
-import { applyProfileAvatar, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.12.19.03';
-import { state } from './state.js?v=26.12.19.03';
-import { toast } from './utils.js?v=26.12.19.03';
+import * as Calls from '../services/calls.js?v=26.12.21.01';
+import * as Chat from '../services/chat.js?v=26.12.21.01';
+import { requireConnection } from './connection-bar.js?v=26.12.21.01';
+import { dom } from './dom.js?v=26.12.21.01';
+import { applyProfileAvatar, getPrivatePeerUid, getProfileName, hydrateUsers } from './profile-view.js?v=26.12.21.01';
+import { state } from './state.js?v=26.12.21.01';
+import { toast } from './utils.js?v=26.12.21.01';
 
 /**
  * Состояние текущего звонка. Один звонок на вкладку: пока он активен,
@@ -1175,7 +1176,7 @@ export function updateCallButtons() {
  * ============================================================ */
 
 async function startCall(type) {
-  if (!state.user) return;
+  if (!state.user || !requireConnection()) return;
   if (call.active || incoming) {
     toast('Сначала завершите текущий звонок', 'error');
     return;

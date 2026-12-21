@@ -55,6 +55,8 @@ export const dom = {
 
   // Мессенджер: боковая панель
   messengerScreen: $('messenger-screen'),
+  connectionBar: $('connection-bar'),
+  connectionBarText: $('connection-bar-text'),
   sidebarAvatar: $('sidebar-avatar'),
   currentUserName: $('current-user-name'),
   profileBtn: $('profile-btn'),
@@ -225,6 +227,7 @@ export const dom = {
   prefsSecurityBtn: $('prefs-security-btn'),
   prefsSecurityHint: $('prefs-security-hint'),
   prefsDataBtn: $('prefs-data-btn'),
+  prefsInstallBtn: $('prefs-install-btn'),
   prefsDataHint: $('prefs-data-hint'),
   prefsNotificationsBtn: $('prefs-notifications-btn'),
   prefsNotificationsHint: $('prefs-notifications-hint'),

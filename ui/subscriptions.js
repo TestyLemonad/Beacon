@@ -1,14 +1,15 @@
-import { syncPush } from '../services/push.js?v=26.12.19.03';
-import * as Chat from '../services/chat.js?v=26.12.19.03';
-import * as Sessions from '../services/sessions.js?v=26.12.19.03';
-import { hideBannedScreen } from './access.js?v=26.12.19.03';
-import { refreshTargetAdminCard, refreshUsernameAdminBlocks } from './admin-target.js?v=26.12.19.03';
-import { closeInvitesModal, loadUsernameAliases } from './admin-usernames.js?v=26.12.19.03';
-import { logoutCurrentUser } from './auth-screen.js?v=26.12.19.03';
-import { archivedChats, closeChatCtxMenu, renderChatCtxFolders, renderChatCtxMenu, renderChatCtxNotify } from './chat-list-menu.js?v=26.12.19.03';
-import { closeArchiveModal, renderArchiveList, resetChatList, scheduleChatListRender } from './chat-list.js?v=26.12.19.03';
-import { renderChatMenu } from './chat-menu.js?v=26.12.19.03';
-import { closeSettingsModal, renderSettingsAdmins, renderSettingsAliases, renderSettingsMembers, settingsChatId } from './chat-settings.js?v=26.12.19.03';
+import { syncPush } from '../services/push.js?v=26.12.21.01';
+import * as Chat from '../services/chat.js?v=26.12.21.01';
+import * as OfflineCache from '../services/offline-cache.js?v=26.12.21.01';
+import * as Sessions from '../services/sessions.js?v=26.12.21.01';
+import { hideBannedScreen } from './access.js?v=26.12.21.01';
+import { refreshTargetAdminCard, refreshUsernameAdminBlocks } from './admin-target.js?v=26.12.21.01';
+import { closeInvitesModal, loadUsernameAliases } from './admin-usernames.js?v=26.12.21.01';
+import { logoutCurrentUser } from './auth-screen.js?v=26.12.21.01';
+import { archivedChats, closeChatCtxMenu, renderChatCtxFolders, renderChatCtxMenu, renderChatCtxNotify } from './chat-list-menu.js?v=26.12.21.01';
+import { closeArchiveModal, renderArchiveList, resetChatList, scheduleChatListRender } from './chat-list.js?v=26.12.21.01';
+import { renderChatMenu } from './chat-menu.js?v=26.12.21.01';
+import { closeSettingsModal, renderSettingsAdmins, renderSettingsAliases, renderSettingsMembers, settingsChatId } from './chat-settings.js?v=26.12.21.01';
 import {
   clearChatScoped,
   closeActiveChat,
@@ -16,23 +17,23 @@ import {
   setupChatScoped,
   syncActiveChatMetaFromServer,
   syncActiveChatReadsFromServer,
-} from './chat-view.js?v=26.12.19.03';
-import { startCallSubscriptions, stopCallSubscriptions } from './calls.js?v=26.12.19.03';
-import { applyComposerLimits, cancelComposerMode } from './composer.js?v=26.12.19.03';
-import { dom } from './dom.js?v=26.12.19.03';
-import { applyExtrasLimits, closeCommentsModal, closePollModal, closeStatsModal } from './extras.js?v=26.12.19.03';
-import { closeMsgMenu } from './message-menu.js?v=26.12.19.03';
-import { renderMessages, resetMessages } from './messages.js?v=26.12.19.03';
-import { setMarkdownImageLimit } from './markdown.js?v=26.12.19.03';
-import { maybeNotifyChat, resetNotifications, scheduleMuteRefresh, startNotificationWindow } from './notifications.js?v=26.12.19.03';
-import { closePrefsModal, renderAppLimits, renderPrefsModal } from './prefs.js?v=26.12.19.03';
-import { renderProfileAliases } from './profile-modal.js?v=26.12.19.03';
-import { scheduleProfileRefresh, stopProfileWatch, updateSidebarUser, watchUserProfiles } from './profile-view.js?v=26.12.19.03';
-import { exitSearchMode } from './search.js?v=26.12.19.03';
-import { DEV_CHANNEL_ID, state } from './state.js?v=26.12.19.03';
-import { refreshStatsAuto, startStatsAuto, stopStatsAuto } from './stats-auto.js?v=26.12.19.03';
-import { renderCurrentStatus, renderStatusPreview } from './status-admin.js?v=26.12.19.03';
-import { toast } from './utils.js?v=26.12.19.03';
+} from './chat-view.js?v=26.12.21.01';
+import { startCallSubscriptions, stopCallSubscriptions } from './calls.js?v=26.12.21.01';
+import { applyComposerLimits, cancelComposerMode } from './composer.js?v=26.12.21.01';
+import { dom } from './dom.js?v=26.12.21.01';
+import { applyExtrasLimits, closeCommentsModal, closePollModal, closeStatsModal } from './extras.js?v=26.12.21.01';
+import { closeMsgMenu } from './message-menu.js?v=26.12.21.01';
+import { renderMessages, resetMessages } from './messages.js?v=26.12.21.01';
+import { setMarkdownImageLimit } from './markdown.js?v=26.12.21.01';
+import { maybeNotifyChat, resetNotifications, scheduleMuteRefresh, startNotificationWindow } from './notifications.js?v=26.12.21.01';
+import { closePrefsModal, renderAppLimits, renderPrefsModal } from './prefs.js?v=26.12.21.01';
+import { renderProfileAliases } from './profile-modal.js?v=26.12.21.01';
+import { scheduleProfileRefresh, stopProfileWatch, updateSidebarUser, watchUserProfiles } from './profile-view.js?v=26.12.21.01';
+import { exitSearchMode } from './search.js?v=26.12.21.01';
+import { DEV_CHANNEL_ID, state } from './state.js?v=26.12.21.01';
+import { refreshStatsAuto, startStatsAuto, stopStatsAuto } from './stats-auto.js?v=26.12.21.01';
+import { renderCurrentStatus, renderStatusPreview } from './status-admin.js?v=26.12.21.01';
+import { toast } from './utils.js?v=26.12.21.01';
 
 /**
  * Подписки Realtime Database и их очистка
@@ -50,8 +51,19 @@ let subscriptionsStarted = false;   // полный набор подписок 
 
 /** Подписка на /user_chats/$uid и diff-подписки на каждый /chats/$chat_id. */
 function handleUserChatsUpdate(chatIds) {
+  const previousIds = state.myChatIds;
   state.myChatIds = new Set(chatIds);
   const chatIdSet = new Set(chatIds);
+  OfflineCache.saveAccount('chatIds', chatIds);
+
+  // Чаты, показанные из сохранённой копии, подписок ещё не имеют: убираем их отдельно.
+  for (const chatId of previousIds) {
+    if (chatIdSet.has(chatId)) continue;
+    OfflineCache.removeChat(chatId);
+    if (state.subscriptions.chatMeta.has(chatId)) continue;
+    state.chats.delete(chatId);
+    if (state.activeChatId === chatId) closeActiveChat();
+  }
 
   // Отписываемся от чатов, которых больше нет у пользователя.
   for (const [chatId, unsubscribe] of state.subscriptions.chatMeta) {
@@ -72,6 +84,7 @@ function handleUserChatsUpdate(chatIds) {
       Chat.subscribeToChat(chatId, (chat) => {
         if (chat) state.chats.set(chatId, chat);
         else state.chats.delete(chatId);
+        OfflineCache.saveChat(chatId, chat);
 
         // Новое сообщение в любом чате — браузерное уведомление (вкладка открыта).
         if (chat) maybeNotifyChat(chatId, chat);
@@ -108,6 +121,9 @@ function handleUserChatsUpdate(chatIds) {
 export function startChatListSubscriptions(uid) {
   if (!state.user || state.subscriptions.userChats) return;
 
+  // Всё, что придёт по подпискам, копируем на устройство: запись начинаем до них.
+  OfflineCache.start(state.user);
+
   // Уведомляем только о том, что пришло после входа: история не должна всплывать.
   startNotificationWindow();
 
@@ -122,6 +138,7 @@ export function startChatListSubscriptions(uid) {
     const firstLoad = !state.chatMetaLoaded;
     state.chatMetaLoaded = true;
     state.chatMeta = new Map(Object.entries(map || {}));
+    OfflineCache.saveAccount('chatMeta', state.chatMeta);
     syncActiveChatMetaFromServer(firstLoad);
     scheduleChatListRender();
     scheduleMuteRefresh();
@@ -137,6 +154,7 @@ export function startChatListSubscriptions(uid) {
 
   state.subscriptions.userFolders = Chat.subscribeToUserFolders(uid, (map) => {
     state.folders = new Map(Object.entries(map || {}));
+    OfflineCache.saveAccount('folders', state.folders);
     if (!state.folders.has(state.activeFolder)) state.activeFolder = 'all';
     scheduleChatListRender();
     if (!dom.chatCtxOverlay.classList.contains('hidden')) renderChatCtxFolders();
@@ -149,6 +167,7 @@ export function startChatListSubscriptions(uid) {
     const prevReads = state.reads;
     const nextReads = new Map(Object.entries(map || {}).map(([chatId, ts]) => [chatId, Number(ts) || 0]));
     state.reads = nextReads;
+    OfflineCache.saveAccount('reads', nextReads);
     syncActiveChatReadsFromServer(prevReads, nextReads, firstLoad);
     scheduleChatListRender();
   });
@@ -172,6 +191,7 @@ export function startSubscriptions() {
       for (const [chatId, msgs] of Object.entries(map)) {
         for (const msgId of Object.keys(msgs || {})) state.localDeleted.add(`${chatId}/${msgId}`);
       }
+      OfflineCache.saveAccount('localDeleted', state.localDeleted);
       if (state.activeChatId) renderMessages();
     },
   );
@@ -186,6 +206,7 @@ export function startSubscriptions() {
   state.subscriptions.userSettings = Chat.subscribeToUserSettings(uid, (settings) => {
     state.settings = { lastSeenPrivacy: 'all', ...(settings || {}) };
     state.settingsLoaded = true;
+    OfflineCache.saveAccount('settings', state.settings);
     syncPush(state.settings.notifications?.enabled !== false).then(renderPrefsModal).catch(error => console.warn('Web Push:', error.message));
     renderPrefsModal();
     refreshStatsAuto();

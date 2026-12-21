@@ -1,4 +1,4 @@
-import { disablePush } from './push.js?v=26.12.19.03';
+import { disablePush } from './push.js?v=26.12.21.01';
 /**
  * Beacon — сервис авторизации.
  *
@@ -29,9 +29,9 @@ import {
   onAuthStateChanged,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js';
 import { ref, get, set, update, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { auth, db } from '../firebase-config.js?v=26.12.19.03';
-import { apiUrl } from '../push-config.js?v=26.12.19.03';
-import { hasInviteGrant } from './invites.js?v=26.12.19.03';
+import { auth, db } from '../firebase-config.js?v=26.12.21.01';
+import { apiUrl } from '../push-config.js?v=26.12.21.01';
+import { hasInviteGrant } from './invites.js?v=26.12.21.01';
 
 /** Провайдер входа через Google (только email + вход, без профиля). */
 const googleProvider = new GoogleAuthProvider();
@@ -272,9 +272,17 @@ export async function unlinkProvider(providerId) {
   return unlink(auth.currentUser, providerId);
 }
 
+/** Сколько ждать отключения push при выходе. */
+const DISABLE_PUSH_WAIT_MS = 3000;
+
 /** Выход из аккаунта. */
 export async function logout() {
-  await disablePush();
+  // Без сети push-токен не удалить, а выйти нужно всё равно: воркер умолкнет
+  // и так — после выхода у него нет владельца (см. push.js).
+  await Promise.race([
+    disablePush().catch((error) => console.warn('Не удалось отключить push:', error)),
+    new Promise((resolve) => setTimeout(resolve, DISABLE_PUSH_WAIT_MS)),
+  ]);
   return signOut(auth);
 }
 

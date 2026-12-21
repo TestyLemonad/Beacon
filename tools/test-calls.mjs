@@ -70,6 +70,9 @@ try {
         CALL_TYPE_AUDIO: 'audio', CALL_TYPE_VIDEO: 'video', ICE_SERVERS: [], CALL_RING_TIMEOUT: 60,
         CALL_STATUS: { RINGING: 'ringing', ACCEPTED: 'accepted', ENDED: 'ended' },
         createCallId: () => 'test-call',
+        loadIceServers: async () => [],
+        setupCallDisconnect: () => () => {},
+        cancelCallDisconnect: async () => {},
         createCall: async (info) => { data = { ...info, status: 'ringing' }; },
         writeOffer: async (_, offer) => { data.offer = { type: offer.type, sdp: offer.sdp }; emit(); },
         writeAnswer: async (_, answer) => { data.answer = { type: answer.type, sdp: answer.sdp }; emit(); },
@@ -112,7 +115,7 @@ try {
           activeChatId: 'chat', blocked: new Set() };
         const stream = makeStream(type === 'video');
         const factory = new Function('Calls', 'Chat', 'dom', 'state', 'applyProfileAvatar',
-          'getPrivatePeerUid', 'getProfileName', 'hydrateUsers', 'toast', 'stream', `${source}
+          'getPrivatePeerUid', 'getProfileName', 'hydrateUsers', 'toast', 'stream', 'requireConnection', `${source}
           openLocalMedia = async () => stream;
           return { call, startCall, acceptIncoming, syncRemoteTracks, applyRemoteStream,
             prepareAudioOutput, toggleSpeaker, remoteMediaElement,
@@ -124,7 +127,7 @@ try {
           () => peer, () => peer, async () => {}, (text, kind) => {
             notices.push({ text, kind });
             if (kind === 'error') throw new Error(text);
-          }, stream);
+          }, stream, () => true);
         return { ...client, dom, stream, notices };
       };
       const caller = createClient('caller', 'callee');
