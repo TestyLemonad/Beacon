@@ -2,12 +2,20 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Beacon</title>
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="icon.png" />
-  <link rel="apple-touch-icon" href="icon.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+
+  <!-- Установка как приложения. Адрес манифеста без ?v=: по нему Chrome на Android
+       узнаёт установленное приложение (см. tools/version.mjs) -->
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <!-- На iOS страница заходит под строку состояния, отступы — var(--safe-top) в styles.css -->
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 
   <!-- Заранее открываем соединения с Firebase: восстановление сессии не ждёт TLS -->
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
@@ -23,54 +31,71 @@
   <!-- Не отправляем Referer наружу: в адресе может быть ?invite_code= и другие параметры -->
   <meta name="referrer" content="no-referrer" />
 
-  <link rel="stylesheet" href="styles.css?v=26.12.19.03" />
-  <link rel="stylesheet" href="vendor/katex-0.19.1/katex.min.css?v=26.12.19.03" />
+  <link rel="stylesheet" href="styles.css?v=26.12.21.01" />
+  <link rel="stylesheet" href="vendor/katex-0.19.1/katex.min.css?v=26.12.21.01" />
 
   <!-- Модули грузим параллельно, а не водопадом «app.js → сервисы → SDK».
-       Без этого браузер узнаёт о зависимостях только после разбора app.js. -->
-  <link rel="modulepreload" href="app.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="services/auth.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="services/chat.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="services/sessions.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="services/invites.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="emoji.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="color-picker.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="firebase-config.js?v=26.12.19.03" />
+       Без этого браузер узнаёт о зависимостях только после разбора app.js.
+       По этим же ссылкам Service Worker сохраняет приложение для запуска без сети:
+       модуль, которого здесь нет, офлайн не откроется (проверяет tools/test-push.mjs). -->
+  <link rel="modulepreload" href="app.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="services/app-worker.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="services/auth.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="services/calls.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="services/chat.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="services/connection.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="services/invites.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="services/media.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="services/offline-cache.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="services/push.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="services/sessions.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="services/stats.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="services/stats-core.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="emoji.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="color-picker.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="firebase-config.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="media-config.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="push-config.js?v=26.12.21.01" />
   <!-- Экраны интерфейса: раньше жили в app.js, теперь отдельные модули -->
-  <link rel="modulepreload" href="ui/dom.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/state.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/utils.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/access.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/admin-target.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/admin-usernames.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/auth-screen.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/avatar-editor.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/chat-list.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/chat-list-menu.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/chat-menu.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/chat-settings.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/chat-view.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/composer.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/extras.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/hotkeys.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/message-menu.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/messages.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/markdown.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="vendor/markdown-it-15.0.3.esm.min.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="vendor/dompurify-3.5.0.es.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="vendor/katex-0.19.1/katex.esm.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/new-chat.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/notifications.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/prefs.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/profile-modal.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/profile-view.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/router.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/search.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/status-admin.js?v=26.12.19.03" />
-  <link rel="modulepreload" href="ui/subscriptions.js?v=26.12.19.03" />
+  <link rel="modulepreload" href="ui/dom.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/state.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/utils.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/access.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/admin-target.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/admin-usernames.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/auth-screen.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/avatar-editor.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/calls.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/chat-list.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/chat-list-menu.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/chat-menu.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/chat-settings.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/chat-view.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/composer.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/connection-bar.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/extras.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/hotkeys.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/install-app.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/message-menu.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/messages.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/markdown.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="vendor/markdown-it-15.0.3.esm.min.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="vendor/markdown-it-footnote-4.0.0.esm.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="vendor/dompurify-3.5.0.es.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="vendor/katex-0.19.1/katex.esm.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/new-chat.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/notifications.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/offline.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/prefs.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/profile-modal.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/profile-view.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/router.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/search.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/stats-auto.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/status-admin.js?v=26.12.21.01" />
+  <link rel="modulepreload" href="ui/subscriptions.js?v=26.12.21.01" />
   <!-- Снег: включается флагами .snow / .nosnow в корне сайта (см. snow.js) -->
-  <link rel="modulepreload" href="snow.js?v=26.12.19.03" />
+  <link rel="modulepreload" href="snow.js?v=26.12.21.01" />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.0.0/firebase-app.js" crossorigin />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.0.0/firebase-auth.js" crossorigin />
   <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js" crossorigin />
@@ -80,6 +105,7 @@
     try {
       if (localStorage.getItem('beacon-theme') === 'light') {
         document.documentElement.setAttribute('data-theme', 'light');
+        document.querySelector('meta[name="theme-color"]').content = '#f6f5f2';
       }
     } catch (e) { /* приватный режим — остаётся тёмная тема */ }
   </script>
@@ -130,6 +156,12 @@
             if (key.indexOf('firebase:authUser:') === 0) localStorage.removeItem(key);
           }
         } catch (e) { /* приватный режим */ }
+
+        // Копия переписки на устройстве: services/offline-cache.js и кэш вложений воркера.
+        try {
+          indexedDB.deleteDatabase('beacon-offline');
+          caches.delete('beacon-media-v1');
+        } catch (e) { /* хранилища недоступны — стирать нечего */ }
 
         if (!window.indexedDB || !indexedDB.databases) { once(); return; }
         indexedDB.databases().then(function (databases) {
@@ -398,6 +430,12 @@
        Мессенджер
        ============================================================ -->
   <div id="messenger-screen" class="screen messenger hidden">
+    <!-- Нет связи с сервером: полоска над шапкой, видна и в списке, и в чате -->
+    <div id="connection-bar" class="connection-bar" role="status" aria-hidden="true">
+      <span class="connection-spinner" aria-hidden="true"></span>
+      <span id="connection-bar-text">Соединение...</span>
+    </div>
+
     <!-- Боковая панель: профиль, поиск, список чатов -->
     <aside id="sidebar">
       <header class="sidebar-header">
@@ -1311,6 +1349,18 @@
               </span>
               <span class="settings-row-chevron" aria-hidden="true">›</span>
             </button>
+
+            <!-- Видна, только если браузер предлагает установку и Beacon ещё не установлен -->
+            <button id="prefs-install-btn" class="settings-row hidden" type="button">
+              <span class="settings-row-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M4 20h16"/></svg>
+              </span>
+              <span class="settings-row-body">
+                <span class="settings-row-title">Установить приложение</span>
+                <span class="settings-row-hint">Иконка на главном экране и своё окно</span>
+              </span>
+              <span class="settings-row-chevron" aria-hidden="true">›</span>
+            </button>
           </div>
         </div>
 
@@ -2154,13 +2204,13 @@
 
   <!-- Twemoji: локальный скрипт, картинки — с форка. Обычный defer,
        чтобы window.twemoji был готов к первому рендеру. -->
-  <script src="vendor/twemoji.min.js?v=26.12.19.03" defer></script>
+  <script src="vendor/twemoji.min.js?v=26.12.21.01" defer></script>
 
   <!-- Зимний снег: отдельный модуль, работает на всех страницах.
        Включается файлом `.snow` в корне сайта, выключается `.nosnow`. -->
-  <script type="module" src="snow.js?v=26.12.19.03"></script>
+  <script type="module" src="snow.js?v=26.12.21.01"></script>
 
   <!-- Точка входа приложения -->
-  <script type="module" src="app.js?v=26.12.19.03"></script>
+  <script type="module" src="app.js?v=26.12.21.01"></script>
 </body>
 </html>

@@ -1,10 +1,12 @@
-import * as Chat from '../services/chat.js?v=26.12.19.03';
-import { buildChatListItem, sortedChats, visibleChats } from './chat-list.js?v=26.12.19.03';
-import { openChannelPreview, openChannelReadOnly, selectChat } from './chat-view.js?v=26.12.19.03';
-import { dom } from './dom.js?v=26.12.19.03';
-import { CHAT_TYPE_ICONS, applyChatAvatar, applyProfileAvatar, buildNameWithStatus, buildUserNameWithStatus, chatStatusFor, getChatTitle, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.19.03';
-import { deepLink, state } from './state.js?v=26.12.19.03';
-import { createEl, formatListTime, plural, toast } from './utils.js?v=26.12.19.03';
+import * as Chat from '../services/chat.js?v=26.12.21.01';
+import { isConnected } from '../services/connection.js?v=26.12.21.01';
+import { buildChatListItem, sortedChats, visibleChats } from './chat-list.js?v=26.12.21.01';
+import { openChannelPreview, openChannelReadOnly, selectChat } from './chat-view.js?v=26.12.21.01';
+import { requireConnection } from './connection-bar.js?v=26.12.21.01';
+import { dom } from './dom.js?v=26.12.21.01';
+import { CHAT_TYPE_ICONS, applyChatAvatar, applyProfileAvatar, buildNameWithStatus, buildUserNameWithStatus, chatStatusFor, getChatTitle, getPrivatePeerUid, getProfileName, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.21.01';
+import { deepLink, state } from './state.js?v=26.12.21.01';
+import { createEl, formatListTime, plural, toast } from './utils.js?v=26.12.21.01';
 
 /**
  * Поиск: пользователи по @юзернейму, каналы, свои чаты и сообщения
@@ -109,7 +111,10 @@ async function runSearch(rawQuery) {
   state.search.localChats = filterLocalChats(query);
   state.search.loading = Boolean(prefix) || query.length >= 2;
 
-  if (!prefix && query.length < 2) {
+  // Люди, каналы и сообщения ищутся на сервере: без связи остаётся список своих чатов.
+  if (!isConnected()) state.search.loading = false;
+
+  if ((!prefix && query.length < 2) || !isConnected()) {
     state.search.users = [];
     state.search.groups = [];
     state.search.channels = [];
@@ -373,9 +378,9 @@ function renderMessageSearchSection() {
 
   const filtered = filteredMessageResults();
   if (!filtered.length) {
-    dom.searchResults.append(createEl('p', 'search-empty', state.search.loading
-      ? 'Ищем в сообщениях…'
-      : 'Совпадений в сообщениях нет'));
+    let text = state.search.loading ? 'Ищем в сообщениях…' : 'Совпадений в сообщениях нет';
+    if (!isConnected()) text = 'Нет соединения: поиск только по списку чатов';
+    dom.searchResults.append(createEl('p', 'search-empty', text));
     return;
   }
 
@@ -530,12 +535,33 @@ export function openGlobalSearch(rawQuery) {
   if (window.innerWidth <= 768) dom.searchInput.blur();
 }
 
+/** Мой чат с этим @юзернеймом: канал, группа или человек. null — среди своих нет. */
+function findOwnChatId(username) {
+  const found = sortedChats().find(([, chat]) => {
+    const profile = chat.type === 'private' ? Chat.getCachedUserProfile(getPrivatePeerUid(chat)) : null;
+    return username && (profile || chat).username === username;
+  });
+  return found?.[0] || null;
+}
+
 /** Открыть пользователя, канал или публичную группу по @юзернейму. */
 export async function openDeepLinkUsername(rawUsername) {
   const username = Chat.normalizeUsername(rawUsername);
 
   if (!Chat.isValidUsername(username)) {
     if (rawUsername) openGlobalSearch(rawUsername);
+    return;
+  }
+
+  // Юзернейм проверяет сервер. Без связи открываем только свой чат.
+  if (!isConnected()) {
+    const chatId = findOwnChatId(username);
+    if (chatId) {
+      exitSearchMode();
+      selectChat(chatId);
+    } else {
+      requireConnection();
+    }
     return;
   }
 
@@ -622,11 +648,33 @@ export async function openDeepLinkUsername(rawUsername) {
   else openChannelPreview(chatId);
 }
 
+/** Чат из адреса: ?chat=… (клик по push-уведомлению). */
+function pushChatId() {
+  const chatId = new URL(location.href).searchParams.get('chat');
+  return /^[A-Za-z0-9_-]{1,128}$/.test(chatId || '') ? chatId : null;
+}
+
+/**
+ * Открыть чат из ссылки по данным на устройстве, не дожидаясь сервера.
+ * Чата среди своих нет — ссылку применит applyDeepLink(), когда появится связь.
+ */
+export function openSavedDeepLink() {
+  const chatId = pushChatId() || findOwnChatId(Chat.normalizeUsername(deepLink.username));
+  if (!chatId || !state.chats.has(chatId)) return;
+  deepLinkHandled = true;
+  selectChat(chatId);
+}
+
 /** Применить глубокую ссылку после входа в мессенджер. */
 export async function applyDeepLink() {
   if (deepLinkHandled || !state.user) return;
-  const pushChat = new URL(location.href).searchParams.get('chat');
-  if (pushChat && /^[A-Za-z0-9_-]{1,128}$/.test(pushChat)) {
+  // Пока ссылка ждала связь, человек сам открыл другой чат — не выдёргиваем из него.
+  if (state.activeChatId) {
+    deepLinkHandled = true;
+    return;
+  }
+  const pushChat = pushChatId();
+  if (pushChat) {
     deepLinkHandled = true;
     try {
       const chat = await Chat.getChat(pushChat);

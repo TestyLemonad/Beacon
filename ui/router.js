@@ -1,17 +1,19 @@
-import * as Auth from '../services/auth.js?v=26.12.19.03';
-import * as Chat from '../services/chat.js?v=26.12.19.03';
-import * as Invites from '../services/invites.js?v=26.12.19.03';
-import * as Sessions from '../services/sessions.js?v=26.12.19.03';
-import { hideBannedScreen, renderBlockedList, showBannedScreen, showDeletedScreen } from './access.js?v=26.12.19.03';
-import { clearInviteParamFromUrl, hideBootScreen, hideInviteGateScreen, showAuthScreen, showInviteGateScreen, showOnboardingScreen } from './auth-screen.js?v=26.12.19.03';
-import { renderChatList } from './chat-list.js?v=26.12.19.03';
-import { renderMainPanel } from './chat-view.js?v=26.12.19.03';
-import { dom } from './dom.js?v=26.12.19.03';
-import { askNotificationPermissionAfterLogin } from './notifications.js?v=26.12.19.03';
-import { updateSidebarUser } from './profile-view.js?v=26.12.19.03';
-import { applyDeepLink, renderSearchResults } from './search.js?v=26.12.19.03';
-import { state } from './state.js?v=26.12.19.03';
-import { ensureSessionStarted, scheduleLoginIndexBackfill, startChatListSubscriptions, startSubscriptions, teardownSubscriptions } from './subscriptions.js?v=26.12.19.03';
+import * as Auth from '../services/auth.js?v=26.12.21.01';
+import * as Chat from '../services/chat.js?v=26.12.21.01';
+import * as Invites from '../services/invites.js?v=26.12.21.01';
+import * as OfflineCache from '../services/offline-cache.js?v=26.12.21.01';
+import * as Sessions from '../services/sessions.js?v=26.12.21.01';
+import { hideBannedScreen, renderBlockedList, showBannedScreen, showDeletedScreen } from './access.js?v=26.12.21.01';
+import { forgetSavedState, restoreSavedState } from './offline.js?v=26.12.21.01';
+import { clearInviteParamFromUrl, hideBootScreen, hideInviteGateScreen, showAuthScreen, showInviteGateScreen, showOnboardingScreen } from './auth-screen.js?v=26.12.21.01';
+import { renderChatList } from './chat-list.js?v=26.12.21.01';
+import { renderMainPanel } from './chat-view.js?v=26.12.21.01';
+import { dom } from './dom.js?v=26.12.21.01';
+import { askNotificationPermissionAfterLogin } from './notifications.js?v=26.12.21.01';
+import { updateSidebarUser } from './profile-view.js?v=26.12.21.01';
+import { applyDeepLink, openSavedDeepLink, renderSearchResults } from './search.js?v=26.12.21.01';
+import { state } from './state.js?v=26.12.21.01';
+import { ensureSessionStarted, scheduleLoginIndexBackfill, startChatListSubscriptions, startSubscriptions, teardownSubscriptions } from './subscriptions.js?v=26.12.21.01';
 
 /**
  * Маршрутизация по состоянию авторизации
@@ -20,24 +22,36 @@ import { ensureSessionStarted, scheduleLoginIndexBackfill, startChatListSubscrip
  */
 
 let routeQueue = Promise.resolve(); // очередь разбора состояния Auth по экранам
+let route = null;                   // { uid, abort } — маршрут, который разбирается сейчас
 
-/* Показать мессенджер (профиль заполнен). */
-export function enterMessenger() {
+/** Маршрут прерван: пока он ждал сервер, состояние Auth сменилось. */
+const ROUTE_ABORTED = new Error('Маршрут устарел');
+
+/** Показать экран мессенджера и то, что уже есть в состоянии. */
+function showMessengerScreen() {
   dom.authScreen.classList.add('hidden');
   dom.onboardingScreen.classList.add('hidden');
   hideInviteGateScreen();
   dom.messengerScreen.classList.remove('hidden');
   updateSidebarUser();
   renderChatList();
+}
+
+/* Показать мессенджер (профиль заполнен). */
+export function enterMessenger() {
+  showMessengerScreen();
+  // Запись копии уже начата вместе с подписками; здесь — повторно после снятия бана.
+  OfflineCache.start(state.user);
+  OfflineCache.saveProfile(state.user.uid, state.profile);
   startSubscriptions();
   askNotificationPermissionAfterLogin();
 
   // Чёрный список пользователя (сообщения и композер учитывают его).
-  state.blocked = new Set();
   Chat.getBlockedUids(state.user.uid)
     .then((uids) => {
       if (!state.user) return; // успели выйти, пока грузили
       state.blocked = new Set(uids);
+      OfflineCache.saveAccount('blocked', state.blocked);
       renderChatList();
       renderMainPanel();
       if (state.search.query) renderSearchResults();
@@ -47,6 +61,17 @@ export function enterMessenger() {
 
   // Глубокая ссылка из адресной строки: /?s=… или /?u=@…
   applyDeepLink();
+}
+
+/**
+ * Открыть мессенджер по сохранённой на устройстве копии, не дожидаясь Auth и базы.
+ * Живые данные заменят её, когда маршрут дойдёт до enterMessenger().
+ */
+async function openSavedMessenger() {
+  if (!await restoreSavedState()) return;
+  showMessengerScreen();
+  openSavedDeepLink();
+  hideBootScreen();
 }
 
 // --- Роутинг по состоянию авторизации ---
@@ -77,12 +102,16 @@ async function claimPendingInvite(user) {
 
 /** Поставить разбор состояния Auth в очередь и дождаться его. */
 export function enqueueRoute(user) {
+  // Без сети маршрут ждёт базу сколько угодно, а выход из аккаунта стоял бы за ним.
+  if (route && route.uid !== (user?.uid || null)) route.abort();
+
   // onAuthStateChanged может сработать несколько раз подряд (вход, привязка
   // провайдера, обновление токена). Маршрут выстраиваем в очередь: иначе два
   // параллельных разбора профиля могут дважды применить инвайт-код.
   routeQueue = routeQueue
     .then(() => handleAuthChange(user))
     .catch((error) => {
+      if (error === ROUTE_ABORTED) return;
       console.error('Ошибка маршрута экранов:', error);
       // Не оставляем пустой экран: показываем вход, как было до экрана загрузки.
       showAuthScreen();
@@ -95,6 +124,7 @@ async function handleAuthChange(user) {
   if (!user) {
     Sessions.stopSession({ removeRecord: false }).catch(() => {});
     teardownSubscriptions();
+    forgetSavedState();
     state.user = null;
     state.profile = null;
     state.pendingInviteCode = '';
@@ -103,7 +133,20 @@ async function handleAuthChange(user) {
     return;
   }
 
-  await routeSignedInUser(user);
+  // На экране копия другого аккаунта (вход сменился в соседней вкладке).
+  if (state.user && state.user.uid !== user.uid) {
+    teardownSubscriptions();
+    forgetSavedState();
+  }
+
+  const aborted = new Promise((resolve, reject) => {
+    route = { uid: user.uid, abort: () => reject(ROUTE_ABORTED) };
+  });
+  try {
+    await Promise.race([routeSignedInUser(user), aborted]);
+  } finally {
+    route = null;
+  }
 }
 
 /**
@@ -140,6 +183,7 @@ async function routeSignedInUser(user) {
   if (state.user !== user) return;
   if (deleted) {
     state.myDeleted = true;
+    forgetSavedState();
     state.myBan = await banPromise;
     showDeletedScreen();
     return;
@@ -153,6 +197,7 @@ async function routeSignedInUser(user) {
   let profile = null;
   let inviteRequired = false;
   const profileResult = await profilePromise;
+  if (state.user !== user) return;
   if (profileResult.error) {
     const error = profileResult.error;
     if (error?.code === 'beacon/invite-required') {
@@ -178,6 +223,7 @@ async function routeSignedInUser(user) {
     state.profile = profile;
     state.myBan = await banPromise;
     state.myDeleted = true;
+    forgetSavedState();
     showDeletedScreen();
     return;
   }
@@ -218,6 +264,7 @@ async function routeSignedInUser(user) {
       return;
     }
     if (record) {
+      forgetSavedState();
       showBannedScreen();
     } else {
       hideBannedScreen();
@@ -228,6 +275,7 @@ async function routeSignedInUser(user) {
     const wasDeleted = Boolean(state.myDeleted);
     state.myDeleted = isDeleted;
     if (isDeleted) {
+      forgetSavedState();
       showDeletedScreen();
       return;
     }
@@ -244,8 +292,11 @@ async function routeSignedInUser(user) {
   else if (state.myBan) showBannedScreen();
   else enterMessenger();
 }
+
 /** Подписаться на состояние Auth: очередь маршрутов запускается один раз. */
 export function startRouter() {
+  // Первой в очереди: копия не должна лечь поверх живых данных.
+  routeQueue = openSavedMessenger().catch((error) => console.warn('Не удалось показать сохранённые чаты:', error));
   Auth.watchAuthState((user) => enqueueRoute(user));
 }
 

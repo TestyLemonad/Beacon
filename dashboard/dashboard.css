@@ -3,6 +3,12 @@
    Использует переменные тем из styles.css.
    ============================================================ */
 
+/* styles.css отключает pull-to-refresh ради чатов, а статистику так удобно обновлять */
+html,
+body.dash-body {
+  overscroll-behavior-y: auto;
+}
+
 body.dash-body {
   height: auto;
   min-height: 100%;

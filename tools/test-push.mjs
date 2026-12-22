@@ -179,3 +179,174 @@ assert.ok(chatSource.includes('export async function saveAppConfig'));
 assert.ok(JSON.stringify(databaseRules.rate_limits).includes('lastMessageAt'));
 assert.ok(JSON.stringify(databaseRules.rate_limits).includes('createdChatsCount'));
 console.log('PASS: app_config and rate_limits are present in rules, template and client without upper caps');
+
+// Offline cache of the same worker: app files, attachments and what it must never touch.
+const workerSource = await readFile('firebase-messaging-sw.js', 'utf8');
+const site = 'https://beacon.testylemonad.ru';
+const s3 = 'https://testy-beacon.s3.cloud.ru/chats/a';
+const stores = new Map();
+const keyOf = key => new URL(key.url || key, site).href;
+const fakeCaches = {
+  open: async name => {
+    if (!stores.has(name)) stores.set(name, new Map());
+    const store = stores.get(name);
+    return {
+      match: async key => store.get(keyOf(key))?.clone(),
+      put: async (key, response) => {
+        if (keyOf(key).endsWith('slow.png')) await new Promise(resolve => setTimeout(resolve, 15));
+        store.delete(keyOf(key));
+        store.set(keyOf(key), response);
+      },
+      delete: async key => store.delete(keyOf(key)),
+      keys: async () => [...store.keys()].map(url => ({ url })),
+    };
+  },
+  keys: async () => [...stores.keys()],
+  delete: async name => stores.delete(name),
+};
+const network = new Map(); // address -> body, status code or 'silent'
+const requested = [];
+const listeners = {};
+const timers = [];
+vm.runInNewContext(workerSource, {
+  URL, Response, importScripts() {}, console: { warn() {} }, caches: fakeCaches,
+  setTimeout: (fn, ms) => { timers.push(ms); return setTimeout(fn, ms ? 20 : 0); },
+  firebase: { initializeApp() {}, messaging: () => ({ onBackgroundMessage() {} }) },
+  self: { location: { origin: site }, addEventListener(type, fn) { listeners[type] = fn; } },
+  fetch: async target => {
+    const url = keyOf(target).replace(/\/(?:index\.html)?(?:\?.*)?$/, '/'); // the server ignores the query of the page
+    requested.push(url);
+    const answer = network.get(url);
+    if (answer === 'silent') return new Promise(() => {});
+    if (answer === undefined) throw new TypeError('Failed to fetch');
+    return typeof answer === 'number' ? new Response('error', { status: answer }) : new Response(answer);
+  },
+});
+/** Send a request through the worker; null means it was left to the browser. */
+async function request(url, { mode = 'cors', method = 'GET', cache = 'default', destination = '', range } = {}) {
+  let answer = null;
+  const extended = [];
+  listeners.fetch({
+    request: { url: keyOf(url), mode, method, cache, destination, headers: new Headers(range ? { range } : {}) },
+    respondWith(promise) { answer = promise; }, waitUntil(promise) { extended.push(promise); },
+  });
+  if (!answer) return null;
+  const response = await answer.catch(() => 'failed');
+  if (response !== 'failed') await Promise.race([Promise.all(extended), new Promise(resolve => setTimeout(resolve, 30))]);
+  return response;
+}
+async function command(data) {
+  const extended = [];
+  listeners.message({ data, waitUntil(promise) { extended.push(promise); } });
+  await Promise.all(extended);
+}
+const staticCache = workerSource.match(/const STATIC_CACHE = '([^']+)'/)[1];
+const page = '<link href="styles.css?v=2"><script src="app.js?v=2"></script><link href="https://www.gstatic.com/firebasejs/1/a.js"><a href="https://other.example/x.js">';
+
+// Files: a fresh answer first, the saved copy when the network fails or keeps silent.
+network.set(`${site}/app.js?v=2`, 'new');
+assert.equal(await (await request('/app.js?v=2')).text(), 'new');
+network.set(`${site}/app.js?v=2`, 'newer');
+assert.equal(await (await request('/app.js?v=2')).text(), 'newer', 'online always gets the fresh file');
+for (const state of [undefined, 503, 'silent']) {
+  network.set(`${site}/app.js?v=2`, state);
+  assert.equal(await (await request('/app.js?v=2')).text(), 'newer', `saved copy when the network gives ${state}`);
+}
+await request('/app.js?v=2');
+assert.equal(timers.at(-1), 0, 'the next file does not wait for a network that has just been silent');
+await request('/', { mode: 'navigate' });
+assert.equal(timers.at(-1), 4000, 'the page always gives the network a chance');
+
+// The app: the page appears in the cache only together with all its files.
+stores.set('beacon-static?v=1', new Map([[`${site}/`, new Response('old page')]]));
+stores.set('beacon-push-owner-v1', new Map());
+network.set(`${site}/`, page);
+network.set(`${site}/styles.css?v=2`, 'css');
+await command({ type: 'save-app' });
+assert.ok(!stores.get(staticCache).has(`${site}/`), 'an incomplete build is not saved');
+assert.equal(await (await request('/?chat=abc', { mode: 'navigate' })).text(), page, 'online page comes from the network');
+network.delete(`${site}/`);
+assert.equal(await (await request('/?chat=abc', { mode: 'navigate' })).text(), 'old page', 'offline start uses the last complete build');
+network.set(`${site}/`, page);
+network.set('https://www.gstatic.com/firebasejs/1/a.js', 'sdk');
+await command({ type: 'save-app' });
+assert.ok(!stores.has('beacon-static?v=1'), 'the previous build is removed');
+assert.ok(stores.has('beacon-push-owner-v1'), 'cleanup keeps the push owner');
+network.clear();
+for (const address of ['/', '/index.html', '/?u=@name']) {
+  assert.equal(await (await request(address, { mode: 'navigate' })).text(), page, `${address} opens offline`);
+}
+assert.equal(await (await request('https://www.gstatic.com/firebasejs/1/a.js')).text(), 'sdk');
+assert.equal(await request('/not-saved.js'), 'failed', 'a missing file is an error, not an empty answer');
+
+// Attachments: from the cache first, at most 150, the oldest are removed.
+for (let i = 0; i < 160; i += 1) {
+  network.set(`${s3}/${i}.png`, `photo ${i}`);
+  await request(`${s3}/${i}.png`, { mode: 'no-cors' });
+}
+const media = stores.get('beacon-media-v1');
+assert.equal(media.size, 150);
+assert.ok(!media.has(`${s3}/9.png`) && media.has(`${s3}/10.png`) && media.has(`${s3}/159.png`));
+requested.length = 0;
+assert.equal(await (await request(`${s3}/159.png`, { mode: 'no-cors' })).text(), 'photo 159');
+assert.equal(requested.length, 0, 'a saved photo is not requested again');
+network.set(`${s3}/broken.png`, 503);
+await request(`${s3}/broken.png`);
+assert.ok(!media.has(`${s3}/broken.png`), 'an error is not saved instead of a photo');
+network.set(`${s3}/slow.png`, 'error page of an opaque response');
+const loading = request(`${s3}/slow.png`, { mode: 'no-cors' });
+await new Promise(resolve => setTimeout(resolve, 5));
+await command({ type: 'drop-media', url: `${s3}/slow.png` });
+await loading;
+assert.ok(!media.has(`${s3}/slow.png`), 'a broken file is removed even if it was still being saved');
+network.set(`${s3}/voice.ogg`, '0123456789');
+await command({ type: 'save-media', url: `${s3}/voice.ogg` });
+await command({ type: 'save-media', url: 'https://other.example/file.ogg' });
+assert.ok(media.size <= 150 && media.has(`${s3}/voice.ogg`) && !media.has('https://other.example/file.ogg'));
+assert.equal(requested.at(-1), `${s3}/voice.ogg`);
+network.set(`${s3}/forbidden.ogg`, 403);
+await command({ type: 'save-media', url: `${s3}/forbidden.ogg` });
+assert.ok(!media.has(`${s3}/forbidden.ogg`));
+await command({ type: 'drop-media', url: `${s3}/voice.ogg` });
+assert.ok(!media.has(`${s3}/voice.ogg`));
+await command({ type: 'drop-media' });
+assert.ok(!stores.has('beacon-media-v1') && stores.has('beacon-push-owner-v1') && stores.has(staticCache), 'sign-out removes attachments only');
+
+// Everything else goes to the browser as before.
+for (const [url, options] of [
+  ['/.snow', {}], ['/snow.js', { cache: 'no-store' }], ['/app.js', { method: 'POST' }],
+  ['/dashboard/', { mode: 'navigate' }], ['/dashboard/public-stats.json', {}],
+  [`${s3}/upload.png`, { method: 'PUT' }], [apiConfig.apiUrl('/api/notify'), {}],
+  [`${s3}/voice.ogg`, { mode: 'no-cors', range: 'bytes=0-' }], [`${s3}/clip.mp4`, { mode: 'no-cors', destination: 'video' }],
+  ['https://testy-beacon-default-rtdb.firebaseio.com/.lp', {}], ['https://securetoken.googleapis.com/v1/token', {}],
+]) assert.equal(await request(url, options), null, `${options.method || 'GET'} ${url} is not intercepted`);
+console.log('PASS: offline cache: network first, complete builds only, media limit, untouched requests and players');
+
+// The worker cannot import modules, so its addresses are checked against the app.
+const mediaConfig = await readFile('media-config.js', 'utf8');
+const mediaHosts = workerSource.match(/const MEDIA_HOSTS = \[([^\]]+)\]/)[1];
+for (const [, host] of mediaConfig.matchAll(/^\s+\w+: 'https:\/\/([^'/]+)/gm)) assert.ok(mediaHosts.includes(`'${host}'`), `worker must cache ${host}`);
+const mediaCache = workerSource.match(/const MEDIA_CACHE = '([^']+)'/)[1];
+assert.ok((await readFile('services/app-worker.js', 'utf8')).includes(`'${mediaCache}'`) && html.includes(`caches.delete('${mediaCache}')`));
+assert.ok((await readFile('emoji.js', 'utf8')).includes(workerSource.match(/const EMOJI_HOST = '([^']+)'/)[1]));
+
+// The page is the list of files to save: a module missing from it would not open offline.
+const linked = new Set([...html.matchAll(/(?:href|src)="([^"?]+)/g)].map(match => match[1]));
+const modules = new Set();
+async function collect(file) {
+  if (modules.has(file)) return;
+  modules.add(file);
+  for (const [, spec] of (await readFile(file, 'utf8')).matchAll(/^(?:import|export)\b[^'"]*?from\s*['"](\.{1,2}\/[^'"?]+)/gm)) {
+    await collect(new URL(spec, `file:///${file}`).pathname.slice(1));
+  }
+}
+await collect('app.js');
+assert.ok(modules.size > 40);
+assert.deepEqual([...modules].filter(file => !linked.has(file)), [], 'add these modules to modulepreload in index.html');
+const manifest = JSON.parse(await readFile('manifest.json', 'utf8'));
+assert.ok(html.includes('<link rel="manifest" href="/manifest.json" />'), 'the manifest address must stay the same in every build');
+for (const { src, sizes } of manifest.icons) {
+  const icon = await readFile(src.slice(1));
+  assert.equal(`${icon.readUInt32BE(16)}x${icon.readUInt32BE(20)}`, sizes, src);
+}
+console.log('PASS: worker addresses, offline list of modules, manifest and icons');

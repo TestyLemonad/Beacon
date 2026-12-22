@@ -1,8 +1,9 @@
-import * as Chat from '../services/chat.js?v=26.12.19.03';
-import { selectChat } from './chat-view.js?v=26.12.19.03';
-import { dom } from './dom.js?v=26.12.19.03';
-import { state } from './state.js?v=26.12.19.03';
-import { bindBackdropClose, toast } from './utils.js?v=26.12.19.03';
+import * as Chat from '../services/chat.js?v=26.12.21.01';
+import { selectChat } from './chat-view.js?v=26.12.21.01';
+import { requireConnection } from './connection-bar.js?v=26.12.21.01';
+import { dom } from './dom.js?v=26.12.21.01';
+import { state } from './state.js?v=26.12.21.01';
+import { bindBackdropClose, toast } from './utils.js?v=26.12.21.01';
 
 /**
  * Модальное окно «Новый чат»
@@ -72,6 +73,7 @@ function parseUsernames(raw) {
 async function handleCreateChatSubmit(event) {
   event.preventDefault();
   hideModalError();
+  if (!requireConnection()) return;
   setModalLoading(true);
 
   try {

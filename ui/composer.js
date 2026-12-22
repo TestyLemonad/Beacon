@@ -1,14 +1,15 @@
-import * as Chat from '../services/chat.js?v=26.12.19.03';
-import * as Media from '../services/media.js?v=26.12.19.03';
-import * as Emoji from '../emoji.js?v=26.12.19.03';
-import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.19.03';
-import { dom } from './dom.js?v=26.12.19.03';
-import { openPollModal } from './extras.js?v=26.12.19.03';
-import { toggleReaction } from './message-menu.js?v=26.12.19.03';
-import { scrollMessagesToBottom } from './messages.js?v=26.12.19.03';
-import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.12.19.03';
-import { state } from './state.js?v=26.12.19.03';
-import { isTouchDevice, toast } from './utils.js?v=26.12.19.03';
+import * as Chat from '../services/chat.js?v=26.12.21.01';
+import { isConnected } from '../services/connection.js?v=26.12.21.01';
+import * as Media from '../services/media.js?v=26.12.21.01';
+import * as Emoji from '../emoji.js?v=26.12.21.01';
+import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.21.01';
+import { dom } from './dom.js?v=26.12.21.01';
+import { openPollModal } from './extras.js?v=26.12.21.01';
+import { toggleReaction } from './message-menu.js?v=26.12.21.01';
+import { scrollMessagesToBottom } from './messages.js?v=26.12.21.01';
+import { getOwnDisplayName, getSenderName } from './profile-view.js?v=26.12.21.01';
+import { state } from './state.js?v=26.12.21.01';
+import { isTouchDevice, toast } from './utils.js?v=26.12.21.01';
 
 /**
  * Поле ввода, черновики, отправка, ответ и редактирование
@@ -105,6 +106,11 @@ function showSendHint(text, { sticky = false } = {}) {
       el.textContent = '';
     }, 2600);
   }
+}
+
+/** Подсказка в пустом поле: без связи можно только писать черновик. */
+export function composerPlaceholder() {
+  return dom.messengerScreen.classList.contains('is-disconnected') ? 'Черновик...' : 'Сообщение...';
 }
 
 /** Показать/скрыть подсказку под лотком. */
@@ -566,6 +572,7 @@ export function autoGrowComposer() {
 /** Сообщить в RTDB «печатает…» (не чаще раза в 3 секунды, сброс после паузы). */
 function notifyTyping() {
   if (!state.activeChatId || !state.user || state.composerMode?.type === 'edit') return;
+  if (!isConnected()) return; // черновик: никто не увидит, а записи копились бы до связи
 
   const now = Date.now() / 1000;
   if (now - typingLastSent > 3) {
@@ -654,6 +661,13 @@ async function handleSendMessage(event) {
 
   const chat = state.chats.get(state.activeChatId);
   if (!Chat.canPostToChat(chat, state.user.uid)) return;
+
+  // Неотправленное SDK хранит только в памяти вкладки: закроют её — сообщение пропадёт.
+  // Поэтому без связи не отправляем, а текст и файлы оставляем в поле ввода.
+  if (!isConnected()) {
+    showSendHint('Нет соединения. Всё останется здесь — отправьте, когда связь вернётся');
+    return;
+  }
 
   const mode = state.composerMode;
   const chatId = state.activeChatId;

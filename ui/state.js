@@ -1,4 +1,4 @@
-import * as Invites from '../services/invites.js?v=26.12.19.03';
+import * as Invites from '../services/invites.js?v=26.12.21.01';
 
 /**
  * Общее состояние приложения
@@ -18,6 +18,7 @@ export const state = {
   activeChatId: null,       // id открытого чата
   messages: [],             // сообщения активного чата (отсортированы)
   messagesLoaded: false,    // первый снимок сообщений открытого чата уже получен
+  messagesFromCache: false, // в ленте копия с устройства: живая история ещё не пришла
   messageNodes: new Map(),  // ключ узла ленты -> { el, sig }: переиспользование DOM
   messageNodesChatId: null, // чат, для которого построены узлы ленты
   stickToBottom: true,      // держать ли скролл внизу

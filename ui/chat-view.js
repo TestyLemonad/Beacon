@@ -1,12 +1,14 @@
-import { updatePushFocus } from '../services/push.js?v=26.12.19.03';
-import * as Chat from '../services/chat.js?v=26.12.19.03';
-import * as Emoji from '../emoji.js?v=26.12.19.03';
-import { updateCallButtons } from './calls.js?v=26.12.19.03';
-import { renderChatList } from './chat-list.js?v=26.12.19.03';
-import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=26.12.19.03';
-import { autoGrowComposer, cancelComposerMode, clearOwnTyping, resetComposerAttachments, restoreDraftIntoComposer } from './composer.js?v=26.12.19.03';
-import { dom } from './dom.js?v=26.12.19.03';
-import { closeMsgMenu } from './message-menu.js?v=26.12.19.03';
+import { updatePushFocus } from '../services/push.js?v=26.12.21.01';
+import * as Chat from '../services/chat.js?v=26.12.21.01';
+import * as OfflineCache from '../services/offline-cache.js?v=26.12.21.01';
+import * as Emoji from '../emoji.js?v=26.12.21.01';
+import { updateCallButtons } from './calls.js?v=26.12.21.01';
+import { renderChatList } from './chat-list.js?v=26.12.21.01';
+import { closeChatMenu, renderChatMenu } from './chat-menu.js?v=26.12.21.01';
+import { autoGrowComposer, cancelComposerMode, clearOwnTyping, composerPlaceholder, resetComposerAttachments, restoreDraftIntoComposer } from './composer.js?v=26.12.21.01';
+import { dom } from './dom.js?v=26.12.21.01';
+import { closeMsgMenu } from './message-menu.js?v=26.12.21.01';
+import { saveActiveMessages } from './offline.js?v=26.12.21.01';
 import {
   applyExternalUnreadReset,
   buildMessageText,
@@ -22,11 +24,11 @@ import {
   resetMessages,
   scheduleMessagesRender,
   updateScrollBottomButton,
-} from './messages.js?v=26.12.19.03';
-import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.19.03';
-import { exitSearchMode, syncChatUrl } from './search.js?v=26.12.19.03';
-import { state } from './state.js?v=26.12.19.03';
-import { createEl, plural, toast } from './utils.js?v=26.12.19.03';
+} from './messages.js?v=26.12.21.01';
+import { activeTypers, applyAvatar, applyChatAvatar, applyChatStatus, applyStatus, chatItemStatus, getChatStatus, getChatTitle, getPeerPresenceInfo, getPrivatePeerUid, getSenderName, hydrateUsers } from './profile-view.js?v=26.12.21.01';
+import { exitSearchMode, syncChatUrl } from './search.js?v=26.12.21.01';
+import { state } from './state.js?v=26.12.21.01';
+import { createEl, plural, toast } from './utils.js?v=26.12.21.01';
 
 /**
  * Активный чат, предпросмотр канала, закрепы и лента
@@ -51,6 +53,7 @@ export function clearChatScoped() {
   state.messageNodes = new Map();
   state.messageNodesChatId = null;
   state.messagesLoaded = false;
+  state.messagesFromCache = false;
   resetMessages();
   state.typingMap = new Map();
   state.peerReadTs = 0;
@@ -79,6 +82,7 @@ export function setupChatScoped(chatId, chat) {
   // Голоса во всех опросах чата.
   scope.push(Chat.subscribeToPollVotes(chatId, (map) => {
     state.pollVotes = new Map(Object.entries(map || {}));
+    saveActiveMessages();
     scheduleMessagesRender();
   }));
 
@@ -86,6 +90,7 @@ export function setupChatScoped(chatId, chat) {
   if (chat?.type === 'channel') {
     scope.push(Chat.subscribeToChatComments(chatId, (map) => {
       state.chatComments = new Map(Object.entries(map || {}));
+      saveActiveMessages();
       scheduleMessagesRender();
     }));
     scope.push(Chat.subscribeToChatViews(chatId, (map) => {
@@ -100,6 +105,7 @@ export function setupChatScoped(chatId, chat) {
     if (peerUid) {
       scope.push(Chat.subscribeToChatReads(peerUid, chatId, (ts) => {
         state.peerReadTs = ts;
+        saveActiveMessages();
         scheduleMessagesRender();
       }));
       scope.push(Chat.subscribeToPresence(peerUid, (presence) => {
@@ -239,6 +245,21 @@ export function updateChatStatus() {
   }
 }
 
+/** Показать сообщения, сохранённые на устройстве, пока история не пришла с сервера. */
+async function showSavedMessages(chatId) {
+  const saved = await OfflineCache.loadMessages(chatId);
+  // Пока читали, чат сменили или живая история пришла раньше.
+  if (!saved || state.activeChatId !== chatId || state.messagesLoaded) return;
+  state.messages = saved.messages;
+  state.messagesLoaded = true;
+  state.messagesFromCache = true;
+  // Галочки, голоса и комментарии тоже могли уже прийти живыми.
+  state.peerReadTs ||= saved.peerReadTs;
+  if (!state.pollVotes.size) state.pollVotes = saved.pollVotes;
+  if (!state.chatComments.size) state.chatComments = saved.comments;
+  renderMessages();
+}
+
 /** Открыть чат: подписаться на сообщения, отрисовать панель. */
 export function selectChat(chatId, options = {}) {
   const targetMsgId = options?.targetMsgId || null;
@@ -279,6 +300,8 @@ export function selectChat(chatId, options = {}) {
       (messages) => {
         state.messages = messages;
         state.messagesLoaded = true;
+        state.messagesFromCache = false;
+        saveActiveMessages();
         renderMessages();
         if (chatId === state.activeChatId) {
           evaluateReadProgress();
@@ -287,6 +310,7 @@ export function selectChat(chatId, options = {}) {
       },
       { onError: () => toast('Не удалось загрузить сообщения', 'error') },
     );
+    showSavedMessages(chatId);
 
     const chat = state.chats.get(chatId) || null;
     if (chat) setupChatScoped(chatId, chat);
@@ -417,7 +441,7 @@ export function renderMainPanel() {
   dom.sendBtn.disabled = !canPost;
   dom.emojiBtn.disabled = !canPost;
   if (dom.attachBtn) dom.attachBtn.disabled = !canPost;
-  dom.messageInput.placeholder = canPost ? 'Сообщение...' : 'Просмотр';
+  dom.messageInput.placeholder = canPost ? composerPlaceholder() : 'Просмотр';
   dom.channelLocked.classList.toggle('hidden', !(chat?.type === 'channel' && !canPost));
 
   // Личный чат: собеседник в чёрном списке — прячем его сообщения и композер.
@@ -551,6 +575,12 @@ export function initChatView() {
   dom.previewBackBtn.addEventListener('click', closeChannelPreview);
 
   initMessagesScroll();
+
+  // Своё сообщение зависло без связи или наконец ушло: меняем значок и копию на устройстве.
+  Chat.watchMessageDelivery(() => {
+    saveActiveMessages();
+    scheduleMessagesRender();
+  });
 
   // Подписка на канал / вступление в публичную группу из предпросмотра.
   dom.previewSubscribe.addEventListener('click', async () => {

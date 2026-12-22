@@ -34,6 +34,11 @@ const TOKEN_RE = /\?v=[A-Za-z0-9][A-Za-z0-9.-]*/g;
 const SKIP_DIRS = new Set(['.git', 'node_modules', 'vendor', 'tools', '.idea', '.vscode', 'dist']);
 const EXTS = new Set(['.html', '.js', '.mjs', '.css']);
 const ASSET_EXT_RE = /\.(?:js|mjs|css|json)$/i;
+/**
+ * Манифест версии не получает: Chrome на Android узнаёт установленное приложение
+ * по адресу манифеста и с новым адресом перестаёт его обновлять.
+ */
+const MANIFEST_RE = /(?:^|\/)manifest\.json$/;
 
 const argv = process.argv.slice(2);
 const wantHelp = argv.includes('--help') || argv.includes('-h');
@@ -114,7 +119,7 @@ function addMissingVersions(text, version, isHtml) {
 
   if (isHtml) {
     text = text.replace(/(\b(?:href|src)=)(["'])([^"'\s]+)\2/g, (match, attr, quote, url) => {
-      if (!isLocalUrl(url) || url.includes('?') || !ASSET_EXT_RE.test(url)) return match;
+      if (!isLocalUrl(url) || url.includes('?') || !ASSET_EXT_RE.test(url) || MANIFEST_RE.test(url)) return match;
       added.push(url);
       return `${attr}${quote}${url}?v=${version}${quote}`;
     });

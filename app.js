@@ -6,26 +6,29 @@
  * подключение модулей и запуск обработчиков в том же порядке, что и раньше.
  */
 
-import { initAccess } from './ui/access.js?v=26.12.19.03';
-import { initAdminTarget } from './ui/admin-target.js?v=26.12.19.03';
-import { initAdminUsernames } from './ui/admin-usernames.js?v=26.12.19.03';
-import { initAuthScreen } from './ui/auth-screen.js?v=26.12.19.03';
-import { initChatList } from './ui/chat-list.js?v=26.12.19.03';
-import { initChatListMenu } from './ui/chat-list-menu.js?v=26.12.19.03';
-import { initChatMenu } from './ui/chat-menu.js?v=26.12.19.03';
-import { initChatSettings } from './ui/chat-settings.js?v=26.12.19.03';
-import { initChatView } from './ui/chat-view.js?v=26.12.19.03';
-import { initCalls } from './ui/calls.js?v=26.12.19.03';
-import { initComposer } from './ui/composer.js?v=26.12.19.03';
-import { initExtras } from './ui/extras.js?v=26.12.19.03';
-import { initHotkeys } from './ui/hotkeys.js?v=26.12.19.03';
-import { initMessageMenu } from './ui/message-menu.js?v=26.12.19.03';
-import { initNewChat } from './ui/new-chat.js?v=26.12.19.03';
-import { initPrefs } from './ui/prefs.js?v=26.12.19.03';
-import { initProfileModal } from './ui/profile-modal.js?v=26.12.19.03';
-import { initSearch } from './ui/search.js?v=26.12.19.03';
-import { initStatusAdmin } from './ui/status-admin.js?v=26.12.19.03';
-import { startRouter } from './ui/router.js?v=26.12.19.03';
+import { startAppWorker } from './services/app-worker.js?v=26.12.21.01';
+import { initAccess } from './ui/access.js?v=26.12.21.01';
+import { initAdminTarget } from './ui/admin-target.js?v=26.12.21.01';
+import { initAdminUsernames } from './ui/admin-usernames.js?v=26.12.21.01';
+import { initAuthScreen } from './ui/auth-screen.js?v=26.12.21.01';
+import { initChatList } from './ui/chat-list.js?v=26.12.21.01';
+import { initChatListMenu } from './ui/chat-list-menu.js?v=26.12.21.01';
+import { initChatMenu } from './ui/chat-menu.js?v=26.12.21.01';
+import { initChatSettings } from './ui/chat-settings.js?v=26.12.21.01';
+import { initChatView } from './ui/chat-view.js?v=26.12.21.01';
+import { initCalls } from './ui/calls.js?v=26.12.21.01';
+import { initComposer } from './ui/composer.js?v=26.12.21.01';
+import { initConnectionBar } from './ui/connection-bar.js?v=26.12.21.01';
+import { initExtras } from './ui/extras.js?v=26.12.21.01';
+import { initHotkeys } from './ui/hotkeys.js?v=26.12.21.01';
+import { initInstallApp } from './ui/install-app.js?v=26.12.21.01';
+import { initMessageMenu } from './ui/message-menu.js?v=26.12.21.01';
+import { initNewChat } from './ui/new-chat.js?v=26.12.21.01';
+import { initPrefs } from './ui/prefs.js?v=26.12.21.01';
+import { initProfileModal } from './ui/profile-modal.js?v=26.12.21.01';
+import { initSearch } from './ui/search.js?v=26.12.21.01';
+import { initStatusAdmin } from './ui/status-admin.js?v=26.12.21.01';
+import { startRouter } from './ui/router.js?v=26.12.21.01';
 
 /**
  * Держать высоту экрана по видимой области.
@@ -43,6 +46,8 @@ function initViewportHeight() {
     frame = 0;
     const height = window.visualViewport?.height || window.innerHeight;
     if (height > 0) root.style.setProperty('--app-height', `${Math.round(height)}px`);
+    // Клавиатура закрывает жестовую полосу iPhone: отступ под неё над клавиатурой не нужен.
+    root.classList.toggle('keyboard-open', window.innerHeight - height > 120);
     if (window.scrollY !== 0) window.scrollTo(0, 0);
   };
 
@@ -81,6 +86,13 @@ initChatView();
 initCalls();
 initChatMenu();
 initMessageMenu();
+initConnectionBar();
+initInstallApp();
 
 // --- Маршрутизация по состоянию авторизации ---
 startRouter();
+
+// --- Запуск без сети ---
+// После загрузки страницы: сохранение файлов не должно спорить с ней за сеть.
+if (document.readyState === 'complete') startAppWorker();
+else window.addEventListener('load', startAppWorker, { once: true });

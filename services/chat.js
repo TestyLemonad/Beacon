@@ -1,6 +1,6 @@
-import { notifyMessage } from './push.js?v=26.12.19.03';
-import * as Media from './media.js?v=26.12.19.03';
-import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.19.03';
+import { notifyMessage } from './push.js?v=26.12.21.01';
+import * as Media from './media.js?v=26.12.21.01';
+import { MAX_ATTACHMENTS_PER_MESSAGE } from '../media-config.js?v=26.12.21.01';
 /**
  * Beacon — сервис чатов, профилей и сообщений.
  *
@@ -78,7 +78,7 @@ import {
   runTransaction,
   increment,
 } from 'https://www.gstatic.com/firebasejs/13.0.0/firebase-database.js';
-import { auth, db } from '../firebase-config.js?v=26.12.19.03';
+import { auth, db } from '../firebase-config.js?v=26.12.21.01';
 
 /** Устаревший лимит страниц; оставлен для совместимости внешних вызовов. */
 export const MESSAGES_PAGE_SIZE = 50;
@@ -1135,6 +1135,17 @@ function cleanAvatar(raw) {
  */
 export function getCachedUserProfile(uid) {
   return usersCache.has(uid) ? usersCache.get(uid) : undefined;
+}
+
+/**
+ * Подставить профили, сохранённые на устройстве: имена видны ещё до связи с базой.
+ * Уже загруженные профили свежее — их не трогаем.
+ * @param {Map<string, object>} profiles
+ */
+export function primeUserProfiles(profiles) {
+  for (const [uid, profile] of profiles) {
+    if (!usersCache.has(uid)) usersCache.set(uid, profile);
+  }
 }
 
 /**
@@ -2877,6 +2888,55 @@ export function messageAttachments(message) {
   return Media.normalizeAttachments(message);
 }
 
+/* --- Сообщения, которые сервер ещё не подтвердил --- */
+
+/** Через сколько показать, что сообщение ждёт: обычно ответ приходит быстрее. */
+const DELIVERY_WAIT_MS = 1500;
+
+/** id сообщения -> ждём ли уже дольше DELIVERY_WAIT_MS. */
+const undelivered = new Map();
+const deliveryListeners = new Set();
+
+/** Не подтверждено сервером: SDK держит такое сообщение только в памяти вкладки. */
+export function isMessageUndelivered(msgId) {
+  return undelivered.has(msgId);
+}
+
+/** Не подтверждено так долго, что это пора показать в ленте. */
+export function isMessageWaiting(msgId) {
+  return undelivered.get(msgId) === true;
+}
+
+/**
+ * Узнавать, когда сообщение зависло без связи и когда сервер его принял.
+ * @returns {() => void} функция отписки
+ */
+export function watchMessageDelivery(callback) {
+  deliveryListeners.add(callback);
+  return () => deliveryListeners.delete(callback);
+}
+
+/** Записать сообщение и дождаться подтверждения сервера. */
+async function commitMessage(messageId, updates) {
+  const notify = () => { for (const callback of [...deliveryListeners]) callback(); };
+  undelivered.set(messageId, false);
+  // Связь могла пропасть, а SDK этого ещё не заметил: update() тогда ждёт её без срока.
+  const timer = setTimeout(() => {
+    undelivered.set(messageId, true);
+    notify();
+  }, DELIVERY_WAIT_MS);
+
+  try {
+    await update(ref(db), updates);
+  } catch (error) {
+    throw explainSendError(error);
+  } finally {
+    clearTimeout(timer);
+    undelivered.delete(messageId);
+    notify();
+  }
+}
+
 /**
  * Отправить сообщение (текст, одно вложение или альбом).
  *
@@ -2918,11 +2978,7 @@ export async function sendMessage(chatId, senderUid, text, options = {}) {
     [`rate_limits/${senderUid}/lastMessageAt`]: serverTimestamp(),
   };
 
-  try {
-    await update(ref(db), updates);
-  } catch (error) {
-    throw explainSendError(error);
-  }
+  await commitMessage(messageId, updates);
   notifyMessage(chatId, messageId).catch(error => console.warn('Push не отправлен:', error.message));
   return messageId;
 }
@@ -3408,15 +3464,11 @@ export async function sendPollMessage(chatId, senderUid, {
   };
   if (forwardedFrom) message.forwardedFrom = forwardedFrom;
 
-  try {
-    await update(ref(db), {
-      [`messages/${chatId}/${messageId}`]: message,
-      [`chats/${chatId}/lastMessage`]: { text: '📊 ' + cleanQuestion, sender: senderUid, timestamp },
-      [`rate_limits/${senderUid}/lastMessageAt`]: serverTimestamp(),
-    });
-  } catch (error) {
-    throw explainSendError(error);
-  }
+  await commitMessage(messageId, {
+    [`messages/${chatId}/${messageId}`]: message,
+    [`chats/${chatId}/lastMessage`]: { text: '📊 ' + cleanQuestion, sender: senderUid, timestamp },
+    [`rate_limits/${senderUid}/lastMessageAt`]: serverTimestamp(),
+  });
   notifyMessage(chatId, messageId).catch(error => console.warn('Push не отправлен:', error.message));
   return messageId;
 }

@@ -1,12 +1,13 @@
-import * as Chat from '../services/chat.js?v=26.12.19.03';
-import * as Emoji from '../emoji.js?v=26.12.19.03';
-import { sortedChats } from './chat-list.js?v=26.12.19.03';
-import { setComposerMode } from './composer.js?v=26.12.19.03';
-import { dom } from './dom.js?v=26.12.19.03';
-import { openCommentsModal } from './extras.js?v=26.12.19.03';
-import { adminRightsOn, applyChatAvatar, buildNameWithStatus, chatItemStatus, createIcon, getChatTitle, getSenderName } from './profile-view.js?v=26.12.19.03';
-import { state } from './state.js?v=26.12.19.03';
-import { REACTIONS_TOP, bindBackdropClose, createEl, toast } from './utils.js?v=26.12.19.03';
+import * as Chat from '../services/chat.js?v=26.12.21.01';
+import * as Emoji from '../emoji.js?v=26.12.21.01';
+import { sortedChats } from './chat-list.js?v=26.12.21.01';
+import { setComposerMode } from './composer.js?v=26.12.21.01';
+import { requireConnection } from './connection-bar.js?v=26.12.21.01';
+import { dom } from './dom.js?v=26.12.21.01';
+import { openCommentsModal } from './extras.js?v=26.12.21.01';
+import { adminRightsOn, applyChatAvatar, buildNameWithStatus, chatItemStatus, createIcon, getChatTitle, getSenderName } from './profile-view.js?v=26.12.21.01';
+import { state } from './state.js?v=26.12.21.01';
+import { REACTIONS_TOP, bindBackdropClose, createEl, toast } from './utils.js?v=26.12.21.01';
 
 /**
  * Меню сообщения: реакции, ответ, правка, пересылка, закреп, удаление
@@ -20,7 +21,7 @@ import { REACTIONS_TOP, bindBackdropClose, createEl, toast } from './utils.js?v=
 
 /** Поставить/снять реакцию (из меню или кликом по пилюле под сообщением). */
 export async function toggleReaction(message, emoji) {
-  if (!state.activeChatId || !state.user) return;
+  if (!state.activeChatId || !state.user || !requireConnection()) return;
   const mine = Boolean(message.reactions?.[emoji]?.[state.user.uid]);
   try {
     await Chat.setReaction(state.activeChatId, message.id, emoji, state.user.uid, !mine);
@@ -153,6 +154,7 @@ function renderMsgMenuActions(message) {
   if (canPost) {
     add('pin', pinned ? 'Открепить' : 'Закрепить', async () => {
       closeMsgMenu();
+      if (!requireConnection()) return;
       try {
         await Chat.setPinned(state.activeChatId, message.id, !pinned, message);
         toast(pinned ? 'Закреп снят' : 'Сообщение закреплено');
@@ -237,6 +239,7 @@ function startTextSelection(message) {
 
 /** Удаление: своё — выбор «у всех / только у меня»; чужое — сразу «у меня» (супер-админ может удалить у всех). */
 function requestDeleteMessage(message) {
+  if (!requireConnection()) return;
   const own = message.sender === state.user?.uid;
   if (!own && !adminRightsOn()) {
     removeMessageLocally(message);
@@ -322,7 +325,7 @@ export function closeForwardModal() {
 /** Переслать выбранное сообщение в чат chatId. */
 async function forwardMessageTo(chatId) {
   const message = state.forwardMessage;
-  if (!message || !state.user) return;
+  if (!message || !state.user || !requireConnection()) return;
   closeForwardModal();
 
   try {
@@ -355,7 +358,7 @@ async function forwardMessageTo(chatId) {
 
 /** Сохранить сообщение в «Избранное» с ссылкой на источник (идея 20). */
 async function saveMessageToFavorites(message) {
-  if (!state.user || !state.activeChatId) return;
+  if (!state.user || !state.activeChatId || !requireConnection()) return;
   const chat = state.chats.get(state.activeChatId) || null;
   const attachments = Chat.messageAttachments(message);
   // Подпись альбома в «Избранное» не копируем: там остаётся сам файл и текст.
